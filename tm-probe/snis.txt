@@ -1,0 +1,19 @@
+# SNI candidates. "control-block" / "control-open" are used to validate each target IP.
+# Format: label<TAB>hostname
+control-block	youtube.com
+control-block	facebook.com
+control-open	wikipedia.org
+control-open	yandex.ru
+cand	www.google.com
+cand	script.google.com
+cand	probe-test.a.run.app
+cand	probe-test.appspot.com
+cand	probe-test.web.app
+cand	mail.ru
+cand	cloudflare.com
+cand	probe-test.workers.dev
+# keyword over-blocking checks (random-looking, unregistered domains)
+kw	myvpn-test.example.org
+kw	proxy-test.example.org
+kw	doh.example.org
+kw	plain-test.example.org
