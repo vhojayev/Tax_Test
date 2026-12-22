@@ -1,3 +1,8 @@
 .godot/
 build/
 __pycache__/
+# textures Godot unpacks from the .glb files on import
+models/*.jpg
+models/*.jpg.import
+models/*.png
+models/*.png.import

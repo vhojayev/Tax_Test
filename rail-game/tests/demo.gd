@@ -34,6 +34,10 @@ func run() -> void:
 		denver = func(): R.jump(at["Denver"], 330); R.yaw = 0.95; R.pitch = 0.38,
 		train = func(): R.jump(t1.head(), 34); R.yaw = t1._loco.node.rotation.y + PI - 0.65; R.pitch = 0.16,
 		mountains = func(): R.jump(t2.head(), 130); R.yaw = 2.4; R.pitch = 0.22,
+		wheels = func(): R.jump(t1.head(), 15); R.yaw = t1._loco.node.rotation.y + PI / 2 + 0.35; R.pitch = 0.08,
+		street = func(): R.jump(at["Denver"] + Vector3(10, 0, 10), 75); R.yaw = 0.7; R.pitch = 0.22,
+		station = func(): R.jump(g.network.nodes[denver].pos, 60); R.yaw = g._station_views[denver].rotation.y - 1.0; R.pitch = 0.3,
+		mine = func(): R.jump(at["Canon City Coal Mine"], 90); R.yaw = 0.5; R.pitch = 0.25,
 		mill = func(): R.jump(at["Pueblo Steel Works"], 260); R.yaw = -0.6; R.pitch = 0.33,
 		region = func(): R.jump(Vector3(-300, 90, 400), 3300); R.yaw = 0.0; R.pitch = 0.75,
 		prices = func(): R.jump(Vector3(-300, 90, 400), 3300); R.yaw = 0.0; R.pitch = 0.95; g.set_overlay(0),
@@ -49,5 +53,5 @@ func run() -> void:
 		for i in 5: await process_frame
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("%s/%s.png" % [out, name])
-		print("saved ", name)
+		print("saved %s: %.2f M triangles, %d draws, %d MB video memory" % [name, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1e6, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576])
 	quit()

@@ -42,7 +42,7 @@ func setup(name_: String, net: RailNetwork, eco: Economy, stops_: Array[int]) ->
 	add_child(_loco.node)
 	_tender = Models.car(-1)
 	add_child(_tender.node)
-	_smoke = Models.smoke(70, 7.0, 4.0)
+	_smoke = Models.smoke(70, 6.0, 4.0)
 	_smoke.position = _loco.stack
 	_loco.node.add_child(_smoke)
 	_load(stops[0], stops[1])
@@ -167,27 +167,19 @@ func _place(node: Node3D, center: float, half: float) -> void:
 func _process(_dt: float) -> void:
 	if stuck or path.is_empty():
 		return
-	var at := s - 6.5
-	_place(_loco.node, at, 3.5)
+	var at := s - 5.2
+	_place(_loco.node, at, 3.0)
 	_loco.node.visible = true
 	if s < 10.0:   # nose out of the station
-		_place(_loco.node, 3.5 + s * 0.3, 3.5)
-	at -= 9.4
-	_place(_tender.node, at, 2.4)
+		_place(_loco.node, 3.0 + s * 0.3, 3.0)
+	at -= 8.7
+	_place(_tender.node, at, 1.6)
 	for car in cars:
-		at -= 8.5
-		_place(car.view.node, at, 2.4)
-		for w in car.view.wheels:
-			w.rotation.x = -_phase / 0.42
-	var a := -_phase / 0.72
-	for w in _loco.drivers:
-		w.rotation.x = a + (PI / 2 if w.get_meta("side") > 0 else 0.0)
-	for r in _loco.rods:
-		var q := a + (PI / 2 if r.get_meta("side") > 0 else 0.0)
-		r.position.y = 0.72 - cos(q) * 0.34
-		r.position.z = -0.15 - sin(q) * 0.34
-	for w in _loco.small + _tender.wheels:
-		w.rotation.x = -_phase / 0.42
+		at -= 9.3 if car != cars[0] else 8.2
+		_place(car.view.node, at, 2.8)
+	Models.turn_wheels(_loco, _phase)
+	for w in _tender.wheels:
+		w.rotation.x = -_phase / 0.54
 
 
 func status() -> String:

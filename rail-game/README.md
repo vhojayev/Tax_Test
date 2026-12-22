@@ -21,7 +21,8 @@ A good opening: Canon City Coal Mine to Pueblo Steel Works. Then bring iron ore 
 ## Layout
 - `scripts/economy.gd`: the whole economy. No graphics code, so it can be deepened separately.
 - `scripts/surveyor.gd`, `rail_network.gd`, `train.gd`: routes, track graph, trains.
-- `scripts/terrain.gd`, `town.gd`, `models.gd`: visuals. Models are placeholders built in code.
+- `scripts/terrain.gd`, `town.gd`, `models.gd`: visuals.
+- `models/`: AI-generated models, each with a light `far` version for distant views. `tools/prepare_models.py` makes them from raw files: size, direction, moving wheels, light version. Conifers, track, water tower and steel loads are still built in code.
 - `data/places.json`: cities and industries by latitude and longitude. Edit, then run `python3 tools/fetch_region.py data`.
 
 ## Tests
@@ -33,4 +34,4 @@ godot --path . --windowed -s tests/test_play.gd
 
 ## Credits
 Elevation: AWS Terrain Tiles (Mapzen; USGS and others). Imagery: USGS The National Map.
-Textures: Poly Haven (CC0).
+Textures: Poly Haven (CC0). Train, building and industry models: AI-generated with Nano Banana 2 (pictures) and TRELLIS.2 (3D) on fal.

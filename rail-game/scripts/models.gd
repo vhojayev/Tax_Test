@@ -1,7 +1,7 @@
 class_name Models
 extends RefCounted
-## Placeholder models built in code. 1 unit is about 1 m; forward is -Z; y = 0 is rail top.
-## Swap any of these functions for a load() of a finished model later.
+## Finished models come from res://models (see tools/prepare_models.py); the rest is built in code.
+## 1 unit is about 1 m; forward is -Z; y = 0 is rail top.
 
 const GAUGE := 1.6
 static var _mats := {}
@@ -13,7 +13,7 @@ static func mat(name: String) -> StandardMaterial3D:
 	# colour, metallic, roughness
 	var defs := {
 		black = [Color(0.035, 0.037, 0.042), 0.55, 0.38], smokebox = [Color(0.075, 0.075, 0.08), 0.5, 0.62],
-		steel = [Color(0.55, 0.56, 0.58), 0.95, 0.28], brass = [Color(0.80, 0.56, 0.22), 0.95, 0.25],
+		steel = [Color(0.50, 0.49, 0.47), 0.55, 0.42], brass = [Color(0.80, 0.56, 0.22), 0.95, 0.25],
 		red = [Color(0.34, 0.045, 0.03), 0.1, 0.45], green = [Color(0.035, 0.12, 0.07), 0.25, 0.35],
 		wood = [Color(0.23, 0.12, 0.065), 0.0, 0.85], tie = [Color(0.12, 0.085, 0.06), 0.0, 0.95],
 		rust = [Color(0.27, 0.105, 0.05), 0.1, 0.85], coal = [Color(0.018, 0.018, 0.02), 0.1, 0.55],
@@ -82,165 +82,163 @@ class Builder:
 		return n
 
 
-static func wheel(r: float, spokes: int, weight := false) -> MeshInstance3D:
-	var b := Builder.new()
-	var tyre := TorusMesh.new()
-	tyre.outer_radius = r
-	tyre.inner_radius = r * 0.84
-	tyre.rings = 32
-	tyre.ring_segments = 8
-	b.put("steel", tyre, Vector3.ZERO, Basis(Vector3.BACK, PI / 2).scaled(Vector3(1.5, 1, 1)))
-	b.cyl("red", r * 0.2, r * 0.2, 0.2, Vector3.ZERO, "x", 12)
-	for i in spokes:
-		var q := Basis(Vector3.RIGHT, TAU * i / spokes)
-		b.box("red", Vector3(0.07, r * 0.88, 0.075), q * Vector3(0, r * 0.44, 0), q)
-	if weight:
-		b.box("red", Vector3(0.1, r * 0.34, r * 0.8), Vector3(0, r * 0.62, 0))
-	return b.node()
+## Beyond this many metres the light "far" mesh inside each model takes over.
+const FAR_FROM := {loco = 170.0, tender = 130.0, gondola = 110.0, heap = 90.0, mine = 380.0, mill = 700.0, hotel = 230.0, bldg = 200.0, shop = 200.0, depot = 260.0}
+
+static func scene(name: String) -> Node3D:
+	var root: Node3D = (load("res://models/%s.glb" % name) as PackedScene).instantiate()
+	for n: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		_range(n, name, n.name == "far")
+	if not _tuned.has(name):
+		# Generated paint is baked dark and very metallic; lift it so that it reads in daylight.
+		_tuned[name] = true
+		for n: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+			var m := n.mesh.surface_get_material(0) as BaseMaterial3D
+			var lift: float = LIFT.get(name, 1.15)
+			m.albedo_color = Color(lift, lift, lift)
+			if n.name != "far":
+				m.metallic = 0.45
+	return root
 
 
-## 2-8-0 Consolidation. Returns {node, drivers, rods, small_wheels, stack}
+static func _range(n: GeometryInstance3D, name: String, far: bool) -> void:
+	var from: float = FAR_FROM.get(name, 170.0)
+	if far:
+		n.visibility_range_begin = from
+	else:
+		n.visibility_range_end = from
+
+
+static var _tuned := {}
+const LIFT := {loco = 1.4, tender = 1.35, gondola = 1.5, mine = 1.6, mill = 1.7, depot = 1.3, heap = 0.8}
+
+
+static var _meshes := {}
+
+## Near mesh, far mesh and the material for each, of a single-piece model, shared by everything that uses it.
+## tint > 0 gives colour variants.
+static func mesh_of(name: String, tint := 0) -> Array:
+	var key := "%s%d" % [name, tint]
+	if not _meshes.has(key):
+		var root := scene(name)
+		var near: Mesh = root.find_child("body", true, false).mesh
+		var far: Mesh = root.find_child("far", true, false).mesh
+		var paint: Array[BaseMaterial3D] = []
+		for m: Mesh in [near, far]:
+			var p: BaseMaterial3D = m.surface_get_material(0)
+			if tint > 0:
+				p = p.duplicate()
+				p.albedo_color *= TINTS[tint % TINTS.size()]
+			paint.append(p)
+		_meshes[key] = [near, far, paint[0], paint[1]]
+		root.free()
+	return _meshes[key]
+
+
+const TINTS: Array[Color] = [Color.WHITE, Color(0.98, 0.88, 0.70), Color(0.72, 0.80, 0.84), Color(0.84, 0.66, 0.58), Color(0.74, 0.80, 0.68)]
+
+static func piece(name: String, tint := 0, reach := 0.0, material: Material = null) -> Node3D:
+	var found := mesh_of(name, tint)
+	var root := Node3D.new()
+	for far in [false, true]:
+		var n := MeshInstance3D.new()
+		n.mesh = found[1 if far else 0]
+		n.material_override = material if material else found[3 if far else 2]
+		_range(n, name, far)
+		if far:
+			n.visibility_range_end = reach
+		root.add_child(n)
+	return root
+
+
+static func _parts(root: Node3D, prefix: String) -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	for n in root.find_children(prefix + "*", "MeshInstance3D", true, false):
+		n.set_meta("side", signf(n.position.x))
+		out.append(n)
+	return out
+
+
+const CRANK := 0.30          ## how far the rods sit from the wheel centre
+const DRIVER_R := 0.80
+const MAIN_ROD := 1.95
+const DRIVER_Z: Array[float] = [-0.913, 0.913, 2.967]
+
+## 2-6-0 Mogul. Returns {node, drivers, small, rods, stack}
 static func locomotive() -> Dictionary:
 	var root := Node3D.new()
-	var b := Builder.new()
-	# Boiler, smokebox, firebox
-	b.cyl("green", 0.92, 0.92, 5.6, Vector3(0, 2.55, -0.9), "z", 32)
-	b.cyl("smokebox", 0.95, 0.95, 1.7, Vector3(0, 2.55, -4.5), "z", 32)
-	b.cyl("smokebox", 0.80, 0.86, 0.14, Vector3(0, 2.55, -5.40), "z", 32)
-	b.cyl("steel", 0.16, 0.12, 0.16, Vector3(0, 2.55, -5.54), "z", 12)
-	b.box("black", Vector3(1.75, 1.5, 2.2), Vector3(0, 2.2, 2.2))
-	for z in [-3.6, -2.4, -1.1, 0.2, 1.5]:
-		b.cyl("brass", 0.94, 0.94, 0.07, Vector3(0, 2.55, z), "z", 32)
-	# Stack, domes, bell, headlamp
-	b.cyl("black", 0.27, 0.30, 1.0, Vector3(0, 3.85, -4.6))
-	b.cyl("black", 0.40, 0.40, 0.14, Vector3(0, 4.38, -4.6))
-	b.cyl("black", 0.42, 0.34, 0.25, Vector3(0, 3.45, -4.6))
-	b.cyl("green", 0.40, 0.38, 0.65, Vector3(0, 3.62, -2.9)).ball("brass", 0.38, Vector3(0, 3.94, -2.9), 0.7)
-	b.cyl("green", 0.44, 0.42, 0.75, Vector3(0, 3.65, -0.5)).ball("brass", 0.42, Vector3(0, 4.02, -0.5), 0.7)
-	b.cyl("brass", 0.20, 0.10, 0.28, Vector3(0, 3.78, -1.75)).box("black", Vector3(0.5, 0.07, 0.07), Vector3(0, 3.95, -1.75))
-	b.box("black", Vector3(0.55, 0.6, 0.45), Vector3(0, 3.72, -5.2)).cyl("glass", 0.22, 0.22, 0.08, Vector3(0, 3.72, -5.45), "z")
-	b.cyl("brass", 0.25, 0.25, 0.05, Vector3(0, 3.72, -5.43), "z")
-	# Running boards, handrails, frame
+	root.add_child(scene("loco"))
+	var rods: Array[Dictionary] = []
 	for s in [-1.0, 1.0]:
-		b.box("black", Vector3(0.62, 0.07, 7.3), Vector3(s * 1.2, 1.88, -1.7))
-		b.box("red", Vector3(0.05, 0.16, 7.3), Vector3(s * 1.5, 1.84, -1.7))
-		b.cyl("steel", 0.025, 0.025, 6.6, Vector3(s * 0.98, 2.95, -2.0), "z", 6)
-		b.box("black", Vector3(0.12, 0.65, 8.6), Vector3(s * 0.52, 1.05, -1.0))
-		b.cyl("black", 0.40, 0.40, 1.15, Vector3(s * 1.18, 1.02, -4.35), "z")
-		b.cyl("steel", 0.41, 0.41, 0.06, Vector3(s * 1.18, 1.02, -4.95), "z")
-		b.box("black", Vector3(0.55, 0.5, 1.0), Vector3(s * 1.15, 1.6, -4.35))
-		b.box("steel", Vector3(0.09, 0.09, 1.3), Vector3(s * 1.25, 1.28, -3.1))
-		b.cyl("black", 0.21, 0.21, 1.5, Vector3(s * 1.28, 2.2, -0.2), "z", 14)
-	b.box("red", Vector3(2.7, 0.35, 0.3), Vector3(0, 1.05, -5.75))
-	# Cowcatcher
-	for i in 9:
-		var x := (i - 4) * 0.27
-		b.box("red", Vector3(0.08, 0.09, 1.25), Vector3(x * 0.72, 0.55, -6.25), Basis(Vector3.UP, x * 0.35) * Basis(Vector3.RIGHT, -0.62))
-	b.box("red", Vector3(2.2, 0.1, 0.1), Vector3(0, 0.2, -5.95))
-	# Cab
-	b.box("green", Vector3(2.7, 1.0, 0.09), Vector3(0, 1.95, 2.4)).box("green", Vector3(2.7, 0.35, 0.09), Vector3(0, 3.75, 2.4))
-	for s in [-1.0, 1.0]:
-		b.box("green", Vector3(0.08, 1.05, 2.1), Vector3(s * 1.35, 2.0, 3.4))
-		b.box("green", Vector3(0.08, 0.3, 2.1), Vector3(s * 1.35, 3.72, 3.4))
-		for z in [2.42, 3.4, 4.4]:
-			b.box("green", Vector3(0.1, 1.2, 0.12), Vector3(s * 1.35, 3.0, z))
-		b.box("glass", Vector3(0.03, 1.0, 0.85), Vector3(s * 1.34, 3.05, 2.9))
-		b.box("glass", Vector3(0.7, 0.8, 0.03), Vector3(s * 0.95, 3.15, 2.42))
-	b.box("black", Vector3(2.6, 0.1, 2.3), Vector3(0, 1.45, 3.5))
-	b.box("black", Vector3(3.0, 0.1, 2.7), Vector3(0, 3.95, 3.5))
-	b.box("black", Vector3(1.7, 0.16, 2.6), Vector3(0, 4.06, 3.5))
-	root.add_child(b.node())
-	var drivers: Array[Node3D] = []
-	var rods: Array[Node3D] = []
-	var small: Array[Node3D] = []
-	for z in [-2.55, -0.95, 0.65, 2.25]:
-		for s in [-1.0, 1.0]:
-			var w := wheel(0.72, 12, true)
-			w.position = Vector3(s * GAUGE / 2, 0.72, z)
-			w.set_meta("side", s)
-			root.add_child(w)
-			drivers.append(w)
-	for s in [-1.0, 1.0]:
-		var rod := Builder.new().box("steel", Vector3(0.08, 0.15, 5.0), Vector3.ZERO).box("steel", Vector3(0.07, 0.12, 2.6), Vector3(s * 0.12, 0.02, -2.5)).node()
-		rod.set_meta("side", s)
-		rod.position = Vector3(s * 1.05, 0.72, -0.15)
-		root.add_child(rod)
-		rods.append(rod)
-		var lead := wheel(0.42, 8)
-		lead.position = Vector3(s * GAUGE / 2, 0.42, -5.35)
-		root.add_child(lead)
-		small.append(lead)
-	return {node = root, drivers = drivers, rods = rods, small = small, stack = Vector3(0, 4.5, -4.6)}
+		var side := Builder.new()
+		side.box("steel", Vector3(0.05, 0.13, DRIVER_Z[2] - DRIVER_Z[0]), Vector3(0, 0, (DRIVER_Z[2] + DRIVER_Z[0]) / 2 - DRIVER_Z[1]))
+		for z in DRIVER_Z:
+			side.cyl("steel", 0.13, 0.13, 0.09, Vector3(0, 0, z - DRIVER_Z[1]), "x", 16).cyl("brass", 0.06, 0.06, 0.13, Vector3(0, 0, z - DRIVER_Z[1]), "x", 12)
+		var main_rod := Builder.new()
+		main_rod.box("steel", Vector3(0.05, 0.12, MAIN_ROD), Vector3(0, 0, -MAIN_ROD / 2))
+		main_rod.cyl("steel", 0.14, 0.14, 0.08, Vector3.ZERO, "x", 16).cyl("steel", 0.10, 0.10, 0.08, Vector3(0, 0, -MAIN_ROD), "x", 16)
+		var head := Builder.new()
+		head.box("steel", Vector3(0.14, 0.26, 0.30), Vector3.ZERO).cyl("steel", 0.04, 0.04, 1.3, Vector3(0, 0, -0.65), "z", 10)
+		var guides := Builder.new()
+		for y in [-0.17, 0.17]:
+			guides.box("steel", Vector3(0.09, 0.05, 1.25), Vector3(s * 1.18, 0.87 + y, -1.12))
+		var guide := guides.node()
+		_range(guide, "loco", false)
+		root.add_child(guide)
+		var set_ := {side = s, coupling = side.node(), main = main_rod.node(), head = head.node()}
+		for k in ["coupling", "main", "head"]:
+			root.add_child(set_[k])
+			_range(set_[k], "loco", false)
+		rods.append(set_)
+	return {node = root, drivers = _parts(root, "driver"), small = _parts(root, "small"), rods = rods, stack = Vector3(0, 5.4, -2.45)}
 
 
-static func _trucks(root: Node3D, b: Builder, z: float) -> Array[Node3D]:
-	var wheels: Array[Node3D] = []
-	for end in [-1.0, 1.0]:
-		for s in [-1.0, 1.0]:
-			b.box("black", Vector3(0.12, 0.28, 2.0), Vector3(s * 0.98, 0.5, end * z))
-			for dz in [-0.75, 0.75]:
-				var w := wheel(0.42, 6)
-				w.position = Vector3(s * GAUGE / 2, 0.42, end * z + dz)
-				root.add_child(w)
-				wheels.append(w)
-		b.box("black", Vector3(2.0, 0.22, 0.4), Vector3(0, 0.62, end * z))
-	return wheels
+## Move wheels and rods to match the distance travelled.
+static func turn_wheels(loco: Dictionary, travelled: float) -> void:
+	var a := -travelled / DRIVER_R
+	for w: Node3D in loco.drivers:
+		w.rotation.x = a + (PI / 2 if w.get_meta("side") > 0 else 0.0)
+	for w: Node3D in loco.small:
+		w.rotation.x = -travelled / 0.41
+	for r: Dictionary in loco.rods:
+		var q := a + (PI / 2 if r.side > 0 else 0.0)
+		var pin := Vector3(0, DRIVER_R - cos(q) * CRANK, DRIVER_Z[1] - sin(q) * CRANK)
+		r.coupling.position = pin + Vector3(r.side * 1.04, 0, 0)
+		var drop := pin.y - 0.87
+		r.main.position = pin + Vector3(r.side * 1.12, 0, 0)
+		r.main.rotation.x = -asin(drop / MAIN_ROD)
+		r.head.position = Vector3(r.side * 1.18, 0.87, pin.z - sqrt(MAIN_ROD * MAIN_ROD - drop * drop))
 
 
-## kind: tender, coal, ore, steel. Returns {node, wheels, load}
+## kind: -1 for the tender, otherwise the cargo carried. Returns {node, wheels}
 static func car(kind: int) -> Dictionary:
 	var root := Node3D.new()
-	var b := Builder.new()
-	var wheels := _trucks(root, b, 2.4)
-	var cargo := Builder.new()
-	b.box("black", Vector3(2.5, 0.25, 7.6), Vector3(0, 0.95, 0))
-	match kind:
-		-1:   # tender
-			b.box("green", Vector3(2.6, 1.5, 7.2), Vector3(0, 1.8, 0)).box("brass", Vector3(2.64, 0.06, 7.24), Vector3(0, 2.45, 0))
-			b.box("green", Vector3(2.5, 0.6, 4.0), Vector3(0, 2.8, -1.5))
-			_heap(cargo, "coal", Vector3(2.2, 0.8, 3.6), Vector3(0, 3.0, -1.5))
-		Economy.STEEL:
-			b.box("wood", Vector3(2.7, 0.18, 7.8), Vector3(0, 1.15, 0))
-			for i in 8:
-				b.box("wood", Vector3(0.1, 0.9, 0.1), Vector3(-1.3 if i % 2 else 1.3, 1.6, (i / 2 - 1.5) * 2.2))
-			for y in 3:
-				for x in 6 - y:
-					cargo.box("steel", Vector3(0.3, 0.26, 7.0), Vector3((x - (5 - y) * 0.5) * 0.38, 1.38 + y * 0.29, 0))
-		_:
-			var m := "rust" if kind == Economy.COAL else "wood"
-			for s in [-1.0, 1.0]:
-				b.box(m, Vector3(0.1, 1.45, 7.6), Vector3(s * 1.35, 1.75, 0)).box(m, Vector3(2.7, 1.45, 0.1), Vector3(0, 1.75, s * 3.8))
-				for i in 6:
-					b.box("black", Vector3(0.1, 1.5, 0.12), Vector3(s * 1.44, 1.75, (i - 2.5) * 1.45))
-			b.box(m, Vector3(2.7, 0.1, 7.6), Vector3(0, 1.15, 0))
-			_heap(cargo, "coal" if kind == Economy.COAL else "ore", Vector3(2.55, 1.0, 7.3), Vector3(0, 2.1, 0))
-	root.add_child(b.node())
-	var load_node := cargo.node()
-	root.add_child(load_node)
-	return {node = root, wheels = wheels, load = load_node}
+	if kind < 0:
+		root.add_child(scene("tender"))
+		return {node = root, wheels = _parts(root, "small")}
+	root.add_child(piece("gondola"))
+	if kind == Economy.STEEL:
+		var cargo := Builder.new()
+		for y in 3:
+			for x in 6 - y:
+				cargo.box("steel", Vector3(0.3, 0.26, 7.6), Vector3((x - (5 - y) * 0.5) * 0.38, 1.62 + y * 0.29, 0))
+		root.add_child(cargo.node())
+	else:
+		for z in [-2.05, 2.05]:
+			var h := piece("heap", 0, 0.0, _ore_material() if kind == Economy.ORE else null)
+			h.position = Vector3(0, 1.62, z - 0.1)
+			h.scale = Vector3(1.0, 1.0, 1.0)
+			root.add_child(h)
+	return {node = root, wheels = [] as Array[Node3D]}
 
 
-static func _heap(b: Builder, material: String, size: Vector3, at: Vector3) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 3
-	b.box(material, Vector3(size.x, size.y * 0.5, size.z), at)
-	for i in 70:
-		var p := Vector3(rng.randf_range(-0.42, 0.42), 0, rng.randf_range(-0.46, 0.46))
-		var lift := (0.25 - p.x * p.x) * 4.0 * size.y * 0.45
-		var q := Basis.from_euler(Vector3(rng.randf(), rng.randf(), rng.randf()) * TAU)
-		b.box(material, Vector3.ONE * rng.randf_range(0.3, 0.65), at + Vector3(p.x * size.x, size.y * 0.1 + lift, p.z * size.z), q)
+static var _ore: BaseMaterial3D
 
-
-## A loose cone of coal or ore on the ground.
-static func _pile(b: Builder, material: String, r: float, at: Vector3) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = int(at.z * 7)
-	b.cyl(material, r, r * 0.12, r * 0.62, at + Vector3(0, r * 0.31, 0), "y", 22)
-	for i in 130:
-		var f := sqrt(rng.randf())
-		var a := rng.randf() * TAU
-		var p := Vector3(cos(a) * f * r, (1.0 - f) * r * 0.66, sin(a) * f * r)
-		b.box(material, Vector3.ONE * rng.randf_range(0.5, 1.3), at + p, Basis.from_euler(Vector3(rng.randf(), rng.randf(), rng.randf()) * TAU))
+static func _ore_material() -> BaseMaterial3D:
+	if _ore == null:
+		_ore = mesh_of("heap")[2].duplicate()
+		_ore.albedo_color = Color(1.25, 0.66, 0.47)
+	return _ore
 
 
 static func conifer() -> ArrayMesh:
@@ -286,88 +284,48 @@ static func conifer() -> ArrayMesh:
 	return st.commit()
 
 
-## Unit wall box standing on y = 0, scaled per building.
-static func unit_box() -> ArrayMesh:
-	var b := BoxMesh.new()
-	var st := SurfaceTool.new()
-	st.append_from(b, 0, Transform3D(Basis(), Vector3(0, 0.5, 0)))
-	return st.commit()
-
-
-## Unit house: walls to 0.62, then a gable roof along Z.
-static func unit_house() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.append_from(BoxMesh.new(), 0, Transform3D(Basis().scaled(Vector3(0.9, 0.62, 0.92)), Vector3(0, 0.31, 0)))
-	var p := PrismMesh.new()
-	p.size = Vector3(1.06, 0.38, 1.04)
-	st.append_from(p, 0, Transform3D(Basis(), Vector3(0, 0.81, 0)))
-	return st.commit()
-
-
-static func station() -> MeshInstance3D:
+static func station() -> Node3D:
+	var root := Node3D.new()
+	var depot := piece("depot")
+	depot.position = Vector3(10.2, -0.6, 0)
+	depot.rotation.y = -PI / 2
+	root.add_child(depot)
 	var b := Builder.new()
-	b.box("concrete", Vector3(4, 0.9, 34), Vector3(6, 0.1, 0))
-	b.box("cream", Vector3(6, 4.2, 14), Vector3(11, 2.1, 0)).box("red", Vector3(6.1, 0.9, 14.1), Vector3(11, 0.5, 0))
-	var roof := PrismMesh.new()
-	roof.size = Vector3(8.5, 2.8, 17)
-	b.put("roof", roof, Vector3(11, 5.6, 0)).box("wood", Vector3(6.0, 0.2, 26), Vector3(6.4, 4.1, 0), Basis(Vector3.BACK, 0.12))
-	for i in 7:
-		b.box("wood", Vector3(0.18, 3.6, 0.18), Vector3(4.6, 2.1, (i - 3) * 4.0))
-	for i in 5:
-		b.box("glass", Vector3(0.1, 1.5, 1.0), Vector3(7.97, 2.4, (i - 2) * 2.6))
-		b.box("glass", Vector3(0.1, 1.5, 1.0), Vector3(14.03, 2.4, (i - 2) * 2.6))
-	b.box("concrete", Vector3(0.9, 3.0, 0.9), Vector3(12, 7.0, 4))
-	# Water tower
 	b.cyl("wood", 2.1, 2.1, 3.4, Vector3(-7, 7.2, 12)).cyl("roof", 2.4, 0.1, 1.3, Vector3(-7, 9.5, 12))
 	for i in 4:
 		b.box("wood", Vector3(0.3, 5.6, 0.3), Vector3(-7 + (1.2 if i % 2 else -1.2), 2.8, 12 + (1.2 if i < 2 else -1.2)))
-	return b.node()
+	root.add_child(b.node())
+	return root
 
 
 ## Returns {node, stacks: positions of chimneys that smoke}
 static func industry(kind: String) -> Dictionary:
-	var b := Builder.new()
+	var root := Node3D.new()
 	var stacks: Array[Vector3] = []
 	if kind == "steel_mill":
+		var works := piece("mill")
+		works.position.y = -0.4
+		root.add_child(works)
+		stacks = [Vector3(36, 61, -28.8), Vector3(1.7, 56, 30.5), Vector3(-30.3, 47.7, 16.5), Vector3(10.6, 40.4, 16.3)]
 		for i in 3:
-			b.box("sheet", Vector3(16, 11, 62), Vector3(-22 + i * 17, 5.5, 0))
-			var r := PrismMesh.new()
-			r.size = Vector3(17, 5, 63)
-			b.put("rust", r, Vector3(-22 + i * 17, 13.5, 0)).box("glass", Vector3(3, 1.6, 56), Vector3(-22 + i * 17, 16.4, 0))
-		for i in 5:
-			b.cyl("concrete", 1.7, 1.1, 38, Vector3(30, 19, -26 + i * 11))
-			stacks.append(Vector3(30, 38.5, -26 + i * 11))
-		for i in 2:   # blast furnaces with stoves
-			var z := -14.0 + i * 26
-			b.cyl("rust", 4.6, 3.2, 22, Vector3(43, 11, z)).cyl("rust", 3.2, 1.6, 5, Vector3(43, 24.5, z))
-			for j in 3:
-				b.cyl("sheet", 2, 2, 17, Vector3(53, 8.5, z - 6 + j * 6)).ball("sheet", 2, Vector3(53, 17, z - 6 + j * 6))
-			b.box("rust", Vector3(2, 1.2, 34), Vector3(43, 15, z - 15), Basis(Vector3.RIGHT, 0.75))
-		_pile(b, "coal", 10.0, Vector3(-46, 0, 14))
-		_pile(b, "coal", 8.0, Vector3(-47, 0, 26))
-		_pile(b, "ore", 10.0, Vector3(-46, 0, -14))
-		_pile(b, "ore", 7.5, Vector3(-45, 0, -26))
+			_stockpile(root, Economy.COAL, 3.2, Vector3(-55, 0, 6 + i * 13))
+			_stockpile(root, Economy.ORE, 3.2, Vector3(-55, 0, -8 - i * 13))
 	else:
-		var ore := "coal" if kind == "coal_mine" else "ore"
-		b.box("wood", Vector3(11, 8, 15), Vector3(-10, 4, 0)).box("sheet", Vector3(8, 5, 11), Vector3(12, 2.5, 12))
-		var r := PrismMesh.new()
-		r.size = Vector3(12.5, 4, 16.5)
-		b.put("rust", r, Vector3(-10, 10, 0)).box("wood", Vector3(2.6, 2.6, 26), Vector3(-10, 9, 16), Basis(Vector3.RIGHT, 0.5))
-		for x in [-1.0, 1.0]:   # headframe
-			for z in [-1.0, 1.0]:
-				b.box("wood", Vector3(0.6, 20, 0.6), Vector3(6 + x * 2.4, 9.7, -4 + z * 2.6), Basis(Vector3.BACK, x * 0.07) * Basis(Vector3.RIGHT, -z * 0.07))
-			b.box("wood", Vector3(0.6, 23, 0.6), Vector3(6 + x * 2.0, 9.5, -12), Basis(Vector3.RIGHT, 0.55))
-		for y in [5.0, 10.0, 15.0]:
-			b.box("wood", Vector3(5.4, 0.4, 5.8), Vector3(6, y, -4))
-		var w := TorusMesh.new()
-		w.outer_radius = 2.1
-		w.inner_radius = 1.8
-		b.put("steel", w, Vector3(6, 20.5, -4), Basis(Vector3.BACK, PI / 2))
-		b.cyl("concrete", 1.1, 0.8, 17, Vector3(15, 8.5, 5))
-		stacks.append(Vector3(15, 17.4, 5))
-		for h in [Vector3(-2, 0, 27), Vector3(8, 0, 34), Vector3(-15, 0, 35)]:
-			_pile(b, ore, 8.0, h)
-	return {node = b.node(), stacks = stacks}
+		var works := piece("mine")
+		works.position.y = -0.2
+		root.add_child(works)
+		stacks = [Vector3(2.9, 22.4, -5.8)]
+		for at: Vector3 in [Vector3(-3, 0, 21), Vector3(7, 0, 24), Vector3(-12, 0, 25)]:
+			_stockpile(root, Economy.COAL if kind == "coal_mine" else Economy.ORE, 2.6, at)
+	return {node = root, stacks = stacks}
+
+
+static func _stockpile(root: Node3D, kind: int, size: float, at: Vector3) -> void:
+	var h := piece("heap", 0, 0.0, _ore_material() if kind == Economy.ORE else null)
+	h.position = at - Vector3(0, 0.3, 0)
+	h.scale = Vector3(size * 1.3, size * 1.5, size)
+	h.rotation.y = at.x * 1.7 + at.z
+	root.add_child(h)
 
 
 static func smoke(amount: int, size: float, life: float, dark := 0.25) -> GPUParticles3D:

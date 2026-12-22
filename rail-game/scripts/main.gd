@@ -55,7 +55,7 @@ func _ready() -> void:
 		add_child(town)
 		towns.append(town)
 		places.append({name = c.name, pos = at})
-		_label(c.name, at + Vector3(0, 48, 0), 40, Color(1, 0.96, 0.88))
+		_label(c.name, at + Vector3(0, 48, 0), 40, Color(1, 0.96, 0.88)).add_to_group("place_names")
 	_set_roughness()
 	economy.settle(720)
 	add_child(terrain)
@@ -183,7 +183,9 @@ func _build_industry(i: Dictionary) -> void:
 		p.position = s
 		made.node.add_child(p)
 	places.append({name = i.name, pos = at})
-	_label(i.name, at + Vector3(0, 50, 0), 26, Color(1, 0.80, 0.55)).visibility_range_end = 2400
+	var l := _label(i.name, at + Vector3(0, 50, 0), 26, Color(1, 0.80, 0.55))
+	l.visibility_range_end = 2400
+	l.add_to_group("place_names")
 
 
 func _label(text: String, at: Vector3, size: int, color: Color) -> Label3D:
@@ -239,6 +241,8 @@ func _process(dt: float) -> void:
 ## Thin the haze as the camera climbs, so the whole map stays readable.
 func tune_view() -> void:
 	env.fog_density = 0.0001 * clampf(900.0 / rig.distance, 0.12, 1.0)
+	# Up close, names of far-off places only get in the way.
+	get_tree().call_group("place_names", "set_visible", rig.distance > 110.0)
 
 
 func step(days: float) -> void:
@@ -403,7 +407,7 @@ func lay_track(a: Dictionary, b: Dictionary) -> bool:
 	var id := network.add_edge(na, nb, plan.points, plan.cost)
 	terrain.grade_track(plan.points)
 	surveyor.resample()
-	_clear_around(plan.points, 11.0)
+	_clear_around(plan.points, 13.0)
 	_draw_track(id)
 	_turn_station(na)
 	_turn_station(nb)
