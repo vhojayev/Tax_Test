@@ -50,6 +50,7 @@ var _saved_day := 0.0
 var _saved_works := 0
 var _works := 0                          ## counts everything built, bought or sold
 var _until_autosave := AUTOSAVE_SECONDS
+var _slow := 0.0                         ## seconds of poor frame rate lately
 
 ## A saved game for the next scene to start from, and whether to skip the title.
 static var _load_next := ""
@@ -205,6 +206,10 @@ func _autosave() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_inside_tree():
 		_autosave()
+	# A browser does not say when its page is closed, so save when the player looks away.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and OS.has_feature("web") and is_inside_tree() and _until_autosave < AUTOSAVE_SECONDS - 30.0:
+		_autosave()
+		_until_autosave = AUTOSAVE_SECONDS
 
 
 ## Rebuild everything the player had. The ground is already shaped.
@@ -251,6 +256,11 @@ func _build_sky() -> void:
 	sun.directional_shadow_split_2 = 0.16
 	sun.directional_shadow_split_3 = 0.42
 	sun.shadow_bias = 0.06
+	if Models.light:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_max_distance = 420
+		sun.directional_shadow_split_1 = 0.2
+		sun.light_energy = 1.9
 	add_child(sun)
 	var sky_mat := ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color(0.13, 0.30, 0.62)
@@ -264,8 +274,8 @@ func _build_sky() -> void:
 	clouds.frequency = 0.0035
 	clouds.fractal_octaves = 6
 	var cover := NoiseTexture2D.new()
-	cover.width = 2048
-	cover.height = 1024
+	cover.width = 1024 if Models.light else 2048
+	cover.height = 512 if Models.light else 1024
 	cover.seamless = true
 	cover.noise = clouds
 	var ramp := Gradient.new()
@@ -297,6 +307,10 @@ func _build_sky() -> void:
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.12
 	env.adjustment_contrast = 1.05
+	if Models.light:
+		env.ssao_enabled = false
+		env.glow_enabled = false
+		RenderingServer.directional_shadow_atlas_set_size(2048, true)
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -304,10 +318,11 @@ func _build_sky() -> void:
 
 func _toggle_quality() -> void:
 	high_quality = not high_quality
-	env.ssao_enabled = high_quality
-	env.glow_enabled = high_quality
+	env.ssao_enabled = high_quality and not Models.light
+	env.glow_enabled = high_quality and not Models.light
 	get_viewport().msaa_3d = Viewport.MSAA_2X if high_quality else Viewport.MSAA_DISABLED
 	get_viewport().scaling_3d_scale = 1.0 if high_quality else 0.65
+	_slow = -INF   # the player has chosen, so stop adjusting
 	hud.say("Graphics: high" if high_quality else "Graphics: fast")
 
 
@@ -361,7 +376,19 @@ func _set_roughness() -> void:
 
 # --- Simulation ------------------------------------------------------------
 
+## In the browser, trade sharpness for speed on weak computers.
+func _keep_smooth(dt: float) -> void:
+	_slow = maxf(_slow + (dt if Engine.get_frames_per_second() < 25.0 else -dt), 0.0) if _slow > -INF else _slow
+	var view := get_viewport()
+	if _slow > 3.0 and view.scaling_3d_scale > 0.5:
+		view.scaling_3d_scale = maxf(0.5, view.scaling_3d_scale - 0.17)
+		view.msaa_3d = Viewport.MSAA_DISABLED
+		_slow = 0.0
+
+
 func _process(dt: float) -> void:
+	if Models.light:
+		_keep_smooth(dt)
 	rig.frozen = menu.visible
 	if menu.visible:
 		_update_hud()

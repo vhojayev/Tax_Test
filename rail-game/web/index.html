@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Front Range</title>
+<meta name="claude:search" content="Front Range is a railroad tycoon game that runs in the browser. The player lays track across a 3D map of Colorado in 1880, buys steam locomotives and hauls coal, iron ore and steel for profit. It opens on a picture of a steam train with a loading bar and a Play button. Also known as a train or railway management simulation, in the style of Railroad Tycoon.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Zilla+Slab:wght@500;600&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#fff6e4;--brass:#efbd62;--maroon:#5a1420}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:#1b1a18;color:var(--ink);font:500 18px/1.45 "Zilla Slab",Georgia,serif}
+canvas{position:fixed;inset:0;display:block;outline:0;touch-action:none}
+main{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;overflow:auto;
+ background:linear-gradient(#0000 35%,#140d08e0 82%),url(poster.jpg) center 60%/cover #6b5a45}
+section{padding:24px clamp(20px,5vw,72px) clamp(24px,5vh,56px);max-width:900px}
+h1{margin:0;font:400 clamp(44px,8vw,96px)/1 "Alfa Slab One",Rockwell,serif;text-shadow:0 3px 18px #0009}
+p{margin:12px 0 0;max-width:60ch;text-shadow:0 1px 8px #000c}
+.go{display:flex;align-items:center;gap:18px;margin-top:22px;flex-wrap:wrap}
+button{min-height:54px;padding:0 38px;border:0;border-radius:6px;background:var(--brass);color:#2a1606;font:600 22px "Zilla Slab",Georgia,serif;cursor:pointer}
+button:hover{background:#ffd27c}button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+button:disabled{background:#8d7c61;color:#2a1606;cursor:default}
+#bar{flex:1 1 220px;max-width:380px;height:12px;border-radius:6px;background:#0008;overflow:hidden}
+#fill{height:100%;width:0;background:var(--brass)}
+#note{flex-basis:100%;min-height:1.5em}
+.bad{background:var(--maroon);padding:10px 14px;border-radius:6px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<main id="front">
+ <section>
+  <h1>Front Range</h1>
+  <p>Build a railroad across Colorado in 1880. Lay track, buy engines, and carry coal, ore and steel to where they are worth most.</p>
+  <div class="go">
+   <button id="play" disabled>Play</button>
+   <div id="bar" role="progressbar" aria-label="Download" aria-valuemin="0" aria-valuemax="100"><div id="fill"></div></div>
+   <div id="note" role="status">Downloading the game…</div>
+  </div>
+ </section>
+</main>
+<script src="index.js"></script>
+<script>
+{
+const SIZES = /*SIZES*/;   // compressed parts, in bytes
+const FULL = /*FULL*/;     // whole files, unpacked
+const $ = id => document.getElementById(id);
+const total = Object.values(SIZES).flat().reduce((a, b) => a + b, 0);
+const MB = n => Math.round(n / 1e6);
+let got = 0;
+
+function fail(text, err) {
+  if (err) console.error(err);
+  $("front").hidden = false;
+  $("bar").hidden = true;
+  $("play").hidden = true;
+  $("note").className = "bad";
+  $("note").textContent = text + (err ? " (" + (err.message || err) + ")" : "");
+}
+
+async function part(name, size) {
+  const r = await fetch(name);
+  if (!r.ok) throw new Error(name + ": " + r.status);
+  const out = new Uint8Array(size), reader = r.body.getReader();
+  let at = 0;
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    out.set(value, at);
+    at += value.length;
+    got += value.length;
+    const pc = Math.round(got / total * 100);
+    $("fill").style.width = pc + "%";
+    $("bar").setAttribute("aria-valuenow", pc);
+    $("note").textContent = `Downloading the game: ${MB(got)} of ${MB(total)} MB`;
+  }
+  if (at !== size) throw new Error(name + " is incomplete");
+  return out;
+}
+
+// The engine asks for two big files; hand it the parts we already have, joined up.
+const joined = {};
+const realFetch = window.fetch.bind(window);
+window.fetch = (what, options) => {
+  const url = String(what && what.url || what);
+  const kind = Object.keys(joined).find(k => url.endsWith("index." + k));
+  if (!kind) return realFetch(what, options);
+  const body = new Blob(joined[kind]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  delete joined[kind];
+  return Promise.resolve(new Response(body, {headers: {"Content-Type": kind === "wasm" ? "application/wasm" : "application/octet-stream"}}));
+};
+
+async function start() {
+  $("play").disabled = true;
+  $("play").textContent = "Starting…";
+  $("note").textContent = "Building Colorado. This takes a little while, and the page may freeze for a moment.";
+  await new Promise(r => setTimeout(r, 80));
+  const engine = new Engine({
+    executable: "index", mainPack: "index.pck", canvas: $("canvas"), canvasResizePolicy: 2, focusCanvas: true,
+    args: [], experimentalVK: false, ensureCrossOriginIsolationHeaders: false,
+    fileSizes: {"index.wasm": FULL.wasm, "index.pck": FULL.pck},
+    onExit: () => fail("The game has stopped. Reload the page to start again."),
+  });
+  try {
+    await engine.startGame();
+    $("front").hidden = true;
+    $("canvas").focus();
+  } catch (e) {
+    fail("The game could not start in this browser.", e);
+  }
+}
+
+(async () => {
+  if (typeof Engine === "undefined") return fail("The game engine was blocked from loading.");
+  const missing = Engine.getMissingFeatures({threads: false});
+  if (missing.length) return fail("This browser is missing something the game needs: " + missing.join(", "));
+  try {
+    await Promise.all(Object.entries(SIZES).map(async ([kind, sizes]) => {
+      joined[kind] = await Promise.all(sizes.map((s, i) => part(`${kind}.part${i}.bin`, s)));
+    }));
+  } catch (e) {
+    return fail("The download did not finish. Reload the page to try again.", e);
+  }
+  $("bar").hidden = true;
+  $("play").disabled = false;
+  $("note").textContent = "Ready. Best with a mouse, in a wide window. M turns the sound off.";
+  $("play").addEventListener("click", start, {once: true});
+})();
+}
+</script>
+</body>
+</html>

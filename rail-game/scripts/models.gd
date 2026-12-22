@@ -82,6 +82,9 @@ class Builder:
 		return n
 
 
+## The browser version, or any build started with "-- --light": fewer triangles and cheaper light.
+static var light := OS.has_feature("web") or "--light" in OS.get_cmdline_user_args()
+
 ## Beyond this many metres the light "far" mesh inside each model takes over.
 const FAR_FROM := {loco = 170.0, tender = 130.0, tender_maroon = 130.0, tender_blue = 130.0, tender_black = 130.0, gondola = 110.0, heap = 90.0, mine = 380.0, mill = 700.0, hotel = 230.0, bldg = 200.0, shop = 200.0, depot = 260.0}
 
@@ -102,7 +105,7 @@ static func scene(name: String) -> Node3D:
 
 
 static func _range(n: GeometryInstance3D, name: String, far: bool) -> void:
-	var from: float = FAR_FROM.get(name, 170.0)
+	var from: float = FAR_FROM.get(name, 170.0) * (0.5 if light else 1.0)
 	if far:
 		n.visibility_range_begin = from
 	else:
@@ -287,16 +290,16 @@ static func conifer() -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
 	# Whorls of drooping boughs, each a thin triangle pair, shaded darker toward the trunk.
-	var levels := 9
+	var levels := 5 if light else 9
 	for l in levels:
 		var f := float(l) / (levels - 1)
 		var y := lerpf(1.6, 9.6, f)
 		var r := lerpf(2.3, 0.35, pow(f, 0.85))
-		var boughs := 8 if l < 6 else 5
+		var boughs := 5 if light else (8 if l < 6 else 5)
 		for i in boughs:
 			var a := TAU * (i + rng.randf() * 0.5) / boughs + l * 0.7
 			var dir := Vector3(cos(a), 0, sin(a))
-			var side := Vector3(-dir.z, 0, dir.x) * r * 0.46
+			var side := Vector3(-dir.z, 0, dir.x) * r * (0.75 if light else 0.46)
 			var rr := r * rng.randf_range(0.8, 1.15)
 			var top := Vector3(0, y + 1.1, 0)
 			var tip := dir * rr + Vector3(0, y - rr * 0.35, 0)
@@ -305,18 +308,19 @@ static func conifer() -> ArrayMesh:
 			var outer := Color(0.115, 0.175, 0.070)
 			for tri in [[top, mid + side, mid], [top, mid, mid - side], [mid, mid + side * 1.05 - Vector3(0, 0.25, 0), tip], [mid, tip, mid - side * 1.05 - Vector3(0, 0.25, 0)]]:
 				for v: Vector3 in tri:
-					st.set_color(inner.lerp(outer, clampf(Vector2(v.x, v.z).length() / r, 0, 1)))
+					st.set_color(inner.lerp(outer, clampf(Vector2(v.x, v.z).length() / r, 0, 1)).linear_to_srgb())
 					st.set_normal((Vector3(v.x, 0.9, v.z)).normalized())
 					st.add_vertex(v)
 	for i in 5:
 		var a0 := TAU * i / 5
 		var a1 := TAU * (i + 1) / 5
 		for v: Vector3 in [Vector3(cos(a0), 0, sin(a0)) * 0.25, Vector3(0, 8, 0), Vector3(cos(a1), 0, sin(a1)) * 0.25]:
-			st.set_color(Color(0.05, 0.035, 0.025))
+			st.set_color(Color(0.05, 0.035, 0.025).linear_to_srgb())
 			st.set_normal(Vector3(v.x, 0.1, v.z).normalized())
 			st.add_vertex(v)
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.roughness = 1.0
 	m.metallic_specular = 0.1
@@ -370,7 +374,7 @@ static func _stockpile(root: Node3D, kind: int, size: float, at: Vector3) -> voi
 
 static func smoke(amount: int, size: float, life: float, dark := 0.25) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
-	p.amount = amount
+	p.amount = amount / 2 if light else amount
 	p.lifetime = life
 	p.local_coords = false
 	p.visibility_aabb = AABB(Vector3(-150, -50, -150), Vector3(300, 200, 300))
@@ -408,7 +412,7 @@ static func smoke(amount: int, size: float, life: float, dark := 0.25) -> GPUPar
 	s.vertex_color_use_as_albedo = true
 	s.albedo_texture = _puff()
 	s.roughness = 1.0
-	s.proximity_fade_enabled = true
+	s.proximity_fade_enabled = not light   # the browser's renderer hides the smoke altogether with it
 	s.proximity_fade_distance = 2.0
 	q.material = s
 	p.draw_pass_1 = q

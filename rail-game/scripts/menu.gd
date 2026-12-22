@@ -129,7 +129,10 @@ func _main() -> void:
 			_careful("New game", "Unsaved progress will be lost. Start anyway?", func(): new_wanted.emit())
 		else:
 			_button("New game", func(): new_wanted.emit())
-	_button("Quit", func(): quit_wanted.emit())
+	if not OS.has_feature("web"):
+		_button("Quit", func(): quit_wanted.emit())
+	else:
+		_note("Browser version with simpler graphics. Saves stay in this browser.")
 
 
 func _save() -> void:

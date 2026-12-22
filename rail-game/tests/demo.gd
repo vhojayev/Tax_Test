@@ -46,6 +46,7 @@ func run() -> void:
 	shots.shop = func(): R.jump(at["Colorado Springs"], 420); R.pitch = 0.4; g.day = 365.0 * 4; g.pick_tool("train"); g.hud.show_trains(g.trains)
 	for kind in Models.ENGINES:
 		shots["on_track_" + kind] = func(): t1.set_engine(kind); t1._process(0.0); R.jump(t1.head(), 14); R.yaw = t1._loco.node.rotation.y - PI / 2 - 0.3; R.pitch = 0.1
+	shots.poster = func(): t1.set_engine("american"); t1._process(0.0); g.hud.visible = false; R.jump(t1.head(), 19); R.yaw = t1._loco.node.rotation.y - PI / 2 - 0.75; R.pitch = 0.07; g.find_children("*", "Label3D", true, false).map(func(l): l.modulate.a = 0.0; l.outline_modulate.a = 0.0)
 	for town in ["Central City", "Canon City", "Breckenridge", "Golden", "Cripple Creek", "Manitou Springs"]:
 		shots[town.to_snake_case()] = func(): R.jump(at[town], 240); R.yaw = 0.7; R.pitch = 0.32
 	g._update_hud()

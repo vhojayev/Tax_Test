@@ -18,6 +18,11 @@ uniform float overlay = 0.0;
 
 varying vec3 world;
 
+// The browser's renderer hands over picture colours still encoded and expects the result encoded too.
+vec3 linear(vec3 c) {
+	return OUTPUT_IS_SRGB ? pow(c, vec3(2.2)) : c;
+}
+
 vec2 to_uv(vec2 p) {
 	return ((p / map_size + 0.5) * (map_n - 1.0) + 0.5) / map_n;
 }
@@ -39,18 +44,18 @@ void fragment() {
 	float dist = length(world - CAMERA_POSITION_WORLD);
 	float near = 1.0 - smoothstep(250.0, 1300.0, dist);
 
-	vec3 sat = texture(satellite, world.xz / map_size + 0.5).rgb;
+	vec3 sat = linear(texture(satellite, world.xz / map_size + 0.5).rgb);
 	vec2 p = world.xz;
 	// Two scales of the same texture, so that tiling does not show.
-	vec3 g = texture(grass_tex, p / 23.0).rgb * 0.6 + texture(grass_tex, p.yx / 91.0).rgb * 0.4;
-	vec3 r = texture(rock_tex, p / 37.0).rgb * 0.6 + texture(rock_tex, p.yx / 131.0).rgb * 0.4;
+	vec3 g = linear(texture(grass_tex, p / 23.0).rgb) * 0.6 + linear(texture(grass_tex, p.yx / 91.0).rgb) * 0.4;
+	vec3 r = linear(texture(rock_tex, p / 37.0).rgb) * 0.6 + linear(texture(rock_tex, p.yx / 131.0).rgb) * 0.4;
 	float steep = smoothstep(0.86, 0.66, n.y + (r.g - 0.35) * 0.15);
 	vec3 detail = mix(g / 0.16, r / 0.22, steep);
 	float lum = dot(detail, vec3(0.333));
 	vec3 col = sat * mix(1.0, clamp(lum, 0.35, 2.0), 0.85 * near + 0.15) * 1.1;
 
 	float bare = texture(paint_map, uv).r;
-	vec3 gravel = texture(gravel_tex, p / 13.0).rgb * vec3(0.74, 0.80, 0.84);
+	vec3 gravel = linear(texture(gravel_tex, p / 13.0).rgb) * vec3(0.74, 0.80, 0.84);
 	col = mix(col, gravel, bare * 0.85);
 
 	float snow = smoothstep(snow_line, snow_line + 26.0, world.y + (g.g - 0.15) * 90.0 + n.y * 10.0);
@@ -65,7 +70,7 @@ void fragment() {
 		vec4 price = texture(price_map, world.xz / map_size + 0.5);
 		col = mix(vec3(dot(col, vec3(0.333))), price.rgb, 0.62 * overlay);
 	}
-	ALBEDO = col;
+	ALBEDO = OUTPUT_IS_SRGB ? pow(max(col, 0.0), vec3(1.0 / 2.2)) : col;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ROUGHNESS = mix(0.95, 0.6, snow);
 	SPECULAR = 0.2;

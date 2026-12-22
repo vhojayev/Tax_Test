@@ -24,6 +24,12 @@ The game autosaves every 5 minutes and when you quit, keeping the last 3. On Win
 
 A good opening: Canon City Coal Mine to Pueblo Steel Works. Then bring iron ore to the mill, and carry its steel to the cities.
 
+## Browser version
+
+`tools/build_web.sh <output dir>` makes a lighter copy that runs in a browser (about 65 MB to download): models with roughly a third of the detail, fewer and simpler trees, shorter shadows, no glow. The rules, towns, trains, saving and sound are the same. It needs Godot's `web_nothreads_release.zip` export template, and Python with `bpy` and `Pillow`. Serve the output folder from any web server and open `index.html`; opening the file directly does not work.
+
+It draws with Godot's Compatibility renderer. To see the same light mode on the desktop, run `godot --path . --rendering-method gl_compatibility -- --light`. Saves stay in the browser that made them, and the game also saves when you switch to another tab or window.
+
 ## Layout
 - `scripts/economy.gd`: the whole economy. No graphics code, so it can be deepened separately.
 - `scripts/surveyor.gd`, `rail_network.gd`, `train.gd`: routes, track graph, trains.

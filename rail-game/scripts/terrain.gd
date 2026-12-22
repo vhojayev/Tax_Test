@@ -51,22 +51,24 @@ func _ready() -> void:
 	}
 	for k in params:
 		material.set_shader_parameter(k, params[k])
-	var fine := _chunk_mesh(64)
-	var coarse := _chunk_mesh(16)
+	# [detail, from, to]
+	var lods := [[_chunk_mesh(64), 0.0, 1500.0], [_chunk_mesh(16), 1500.0, 0.0]]
+	if Models.light:
+		lods = [[_chunk_mesh(64), 0.0, 420.0], [_chunk_mesh(32), 420.0, 1000.0], [_chunk_mesh(16), 1000.0, 0.0]]
 	var step := SIZE / CHUNKS
 	for z in CHUNKS:
 		for x in CHUNKS:
 			var at := Vector3((x + 0.5) * step - HALF, 0, (z + 0.5) * step - HALF)
-			for lod in 2:
+			for lod in lods:
 				var m := MeshInstance3D.new()
-				m.mesh = fine if lod == 0 else coarse
+				m.mesh = lod[0]
 				m.material_override = material
 				m.position = at
 				m.custom_aabb = AABB(Vector3(-step / 2, -20, -step / 2), Vector3(step, 220, step))
-				if lod == 0:
-					m.visibility_range_end = 1500.0
-				else:
-					m.visibility_range_begin = 1500.0
+				m.visibility_range_begin = lod[1]
+				m.visibility_range_end = lod[2]
+				if Models.light:
+					m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				add_child(m)
 
 
@@ -85,13 +87,22 @@ func remember() -> void:
 ## Only the ground the player has changed.
 func to_save() -> Dictionary:
 	var out := {at = PackedInt32Array(), heights = PackedFloat32Array(), paint = PackedByteArray(), locked = PackedByteArray()}
-	for i in N * N:
+	for row in N:
+		var a := row * N
+		var b := a + N
+		if heights.slice(a, b) == _untouched.heights.slice(a, b) and paint.slice(a, b) == _untouched.paint.slice(a, b) and locked.slice(a, b) == _untouched.locked.slice(a, b):
+			continue
+		_changed_in(a, b, out)
+	return out
+
+
+func _changed_in(from: int, to: int, out: Dictionary) -> void:
+	for i in range(from, to):
 		if heights[i] != _untouched.heights[i] or paint[i] != _untouched.paint[i] or locked[i] != _untouched.locked[i]:
 			out.at.append(i)
 			out.heights.append(heights[i])
 			out.paint.append(paint[i])
 			out.locked.append(locked[i])
-	return out
 
 
 func restore(d: Dictionary) -> void:
@@ -241,8 +252,9 @@ func plant_trees(mesh: Mesh) -> void:
 	var buckets: Array[PackedVector3Array] = []
 	buckets.resize(CHUNKS * CHUNKS)
 	var planted := 0
+	var wanted := TREES * 2 / 3 if Models.light else TREES
 	for tries in TREES * 8:
-		if planted >= TREES:
+		if planted >= wanted:
 			break
 		var x := rng.randf_range(-HALF + 10, HALF - 10)
 		var z := rng.randf_range(-HALF + 10, HALF - 10)
@@ -270,7 +282,7 @@ func plant_trees(mesh: Mesh) -> void:
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = mm
 		node.position = origin
-		node.visibility_range_end = 1500.0
+		node.visibility_range_end = 950.0 if Models.light else 1500.0
 		node.visibility_range_end_margin = 200.0
 		add_child(node)
 		_tree_chunks.append(node)
