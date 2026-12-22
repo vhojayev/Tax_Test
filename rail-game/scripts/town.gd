@@ -9,6 +9,7 @@ const BLOCK_X := 64.0
 const BLOCK_Z := 47.0
 const STREET := 6.0          ## half width
 var _buildings: Array[Node3D] = []
+var demolished: Array[Vector3] = []
 
 
 func build(terrain: Terrain, center: Vector3, pop: float, seed_: int) -> void:
@@ -86,6 +87,7 @@ func clear(points: PackedVector3Array, radius: float) -> void:
 		var at := _buildings[i].position
 		for p in points:
 			if Vector2(p.x - at.x, p.z - at.z).length_squared() < radius * radius:
+				demolished.append(at)
 				_buildings[i].queue_free()
 				_buildings.remove_at(i)
 				break

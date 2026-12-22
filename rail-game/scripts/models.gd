@@ -166,19 +166,19 @@ static func _parts(root: Node3D, prefix: String) -> Array[Node3D]:
 ## the height of the cylinder.
 const ENGINES := {
 	american = {title = "American 4-4-0", year = 1872, cost = 17000.0, speed = 42.0, climb = 26.0, cars = 5, upkeep = 9.0,
-		about = "Quick and cheap, weak on hills", model = "american", tender = "tender_maroon", length = 9.6,
+		about = "Quick and cheap, weak on hills", model = "american", tender = "tender_maroon", length = 9.6, whistle = ["whistle", 1.12], chuff = 1.1,
 		driver_r = 0.89, small_r = 0.39, crank = 0.30, rod = [0, 1.92, 0.99, 1.09, 1.09], stack = Vector3(0, 4.95, -2.5)},
 	mogul = {title = "Mogul 2-6-0", year = 1878, cost = 24000.0, speed = 34.0, climb = 16.0, cars = 8, upkeep = 14.0,
-		about = "Good all-round freight engine", model = "loco", tender = "tender", length = 10.0,
+		about = "Good all-round freight engine", model = "loco", tender = "tender", length = 10.0, whistle = ["whistle", 1.0], chuff = 1.0,
 		driver_r = 0.80, small_r = 0.41, crank = 0.30, rod = [1, 1.95, 1.04, 1.12, 0.87], stack = Vector3(0, 5.4, -2.45)},
 	shay = {title = "Shay geared", year = 1881, cost = 21000.0, speed = 18.0, climb = 2.5, cars = 8, upkeep = 11.0,
-		about = "Slow, but hills hardly matter", model = "shay", tender = "", length = 10.0,
+		about = "Slow, but hills hardly matter", model = "shay", tender = "", length = 10.0, whistle = ["whistle", 1.28], chuff = 1.75,
 		driver_r = 0.6, small_r = 0.605, crank = 0.0, rod = [], stack = Vector3(0, 4.85, -3.2)},
 	consolidation = {title = "Consolidation 2-8-0", year = 1883, cost = 39000.0, speed = 31.0, climb = 9.0, cars = 14, upkeep = 24.0,
-		about = "Hauls the longest trains", model = "consolidation", tender = "tender_black", length = 11.0,
+		about = "Hauls the longest trains", model = "consolidation", tender = "tender_black", length = 11.0, whistle = ["whistle_low", 0.9], chuff = 0.85,
 		driver_r = 0.72, small_r = 0.47, crank = 0.27, rod = [2, 3.06, 1.01, 1.18, 0.74], stack = Vector3(0, 4.95, -3.2)},
 	tenwheeler = {title = "Ten-wheeler 4-6-0", year = 1886, cost = 44000.0, speed = 50.0, climb = 15.0, cars = 9, upkeep = 25.0,
-		about = "The fastest engine on the line", model = "tenwheeler", tender = "tender_blue", length = 10.6,
+		about = "The fastest engine on the line", model = "tenwheeler", tender = "tender_blue", length = 10.6, whistle = ["whistle_low", 1.08], chuff = 1.1,
 		driver_r = 0.84, small_r = 0.44, crank = 0.31, rod = [1, 2.40, 1.09, 1.20, 1.06], stack = Vector3(0, 4.6, -2.97)},
 }
 

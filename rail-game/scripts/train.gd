@@ -3,6 +3,8 @@ extends Node3D
 ## A train shuttling along its stops, buying cargo low and selling it high.
 
 signal delivered(amount: float, at: Vector3, text: String)
+signal arrived
+signal left
 
 const STOP_DAYS := 4.0
 const STEP := 4.0
@@ -100,6 +102,8 @@ func advance(days: float) -> void:
 		return
 	if wait > 0.0:
 		wait -= days
+		if wait <= 0.0:
+			left.emit()
 	else:
 		var climb := (point(s + 12).y - point(s - 30).y) / 42.0
 		var weight := 0.35 + 0.65 * cars.size() / 8.0   # a long train feels the hill more
@@ -115,6 +119,7 @@ func advance(days: float) -> void:
 
 
 func _arrive() -> void:
+	arrived.emit()
 	var here := stops[next_stop]
 	var node: Dictionary = network.nodes[here]
 	var income := 0.0
@@ -159,9 +164,34 @@ func _load(here: int, there: int) -> void:
 		var bought := economy.buy_price(best, from)
 		economy.take(best, from, 1.0)
 		planned[best] += 1
-		var view := Models.car(best)
-		add_child(view.node)
-		cars.append({cargo = best, bought = bought, view = view})
+		_add_car(best, bought)
+
+
+func _add_car(cargo: int, bought: float) -> void:
+	var view := Models.car(cargo)
+	add_child(view.node)
+	cars.append({cargo = cargo, bought = bought, view = view})
+
+
+const SAVED: Array[String] = ["title", "engine", "stops", "next_stop", "wait", "speed", "s", "path", "path_len", "step_len",
+	"earned", "spent", "trips", "stuck", "_phase"]
+
+func to_save() -> Dictionary:
+	var d := {cars = cars.map(func(c): return [c.cargo, c.bought])}
+	for k in SAVED:
+		d[k] = get(k)
+	return d
+
+
+## Put a train back exactly where it was, instead of setup().
+func restore(d: Dictionary, net: RailNetwork, eco: Economy) -> void:
+	network = net
+	economy = eco
+	for k in SAVED:
+		set(k, d[k])
+	set_engine(engine if Models.ENGINES.has(engine) else "mogul")
+	for c in d.cars:
+		_add_car(c[0], c[1])
 
 
 func _place(node: Node3D, center: float, half: float) -> void:
@@ -213,6 +243,10 @@ func status() -> String:
 	if cars.is_empty():
 		return "Running empty"
 	return "%d cars" % cars.size()
+
+
+func middle() -> Vector3:
+	return cars[cars.size() / 2].view.node.global_position if cars.size() else head()
 
 
 func head() -> Vector3:

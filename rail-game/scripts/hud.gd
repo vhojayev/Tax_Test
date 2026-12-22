@@ -12,6 +12,8 @@ signal quality_toggled
 signal train_sold(train: Train)
 signal engine_swapped(train: Train, kind: String)
 signal engine_picked(kind: String)
+signal menu_pressed
+signal clicked
 
 const GOLD := Color(0.90, 0.72, 0.40)
 const DIM := Color(0.68, 0.66, 0.62)
@@ -75,6 +77,7 @@ func _ready() -> void:
 		b.pressed.connect(func(): speed_picked.emit(v))
 		speeds[v] = b
 	_button("Graphics", bar).pressed.connect(func(): quality_toggled.emit())
+	_button("Menu", bar).pressed.connect(func(): menu_pressed.emit())
 
 	var bottom := _panel(root, Control.PRESET_CENTER_BOTTOM)
 	bottom.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -292,6 +295,7 @@ func _button(text: String, parent: Control, toggle := false) -> Button:
 	b.text = text
 	b.toggle_mode = toggle
 	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(func(): clicked.emit())
 	parent.add_child(b)
 	return b
 

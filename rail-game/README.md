@@ -16,7 +16,11 @@ Open `project.godot` in [Godot 4.5](https://godotengine.org/download) and press 
 | 3 | Train: choose an engine, click two or more stations, then Buy train |
 | 4 | Remove track or a station |
 | Click a train in the list | Follow it, change its engine or sell it |
-| Space, Esc, F11 | Pause, cancel, full screen |
+| Space, F11, M | Pause, full screen, sound on or off |
+| Esc | Cancel, or open the menu: save, load, sound, quit |
+| F5, F9 | Save, load |
+
+The game autosaves every 5 minutes and when you quit, keeping the last 3. On Windows, saves are in `%APPDATA%\Godot\app_userdata\Front Range\saves`.
 
 A good opening: Canon City Coal Mine to Pueblo Steel Works. Then bring iron ore to the mill, and carry its steel to the cities.
 
@@ -24,6 +28,8 @@ A good opening: Canon City Coal Mine to Pueblo Steel Works. Then bring iron ore 
 - `scripts/economy.gd`: the whole economy. No graphics code, so it can be deepened separately.
 - `scripts/surveyor.gd`, `rail_network.gd`, `train.gd`: routes, track graph, trains.
 - `scripts/terrain.gd`, `town.gd`, `models.gd`: visuals.
+- `scripts/save_file.gd`, `menu.gd`: saved games and the main menu. Each script with something to keep has `to_save()` and `restore()`.
+- `scripts/sound.gd`, `sounds/`: all sound. `tools/prepare_sounds.py` trims raw recordings, makes loops seamless and evens out loudness.
 - `models/`: AI-generated models, each with a light `far` version for distant views. `tools/prepare_models.py` makes them from raw files: size, direction, moving wheels, light version. Conifers, track, water tower and steel loads are still built in code.
 - `data/places.json`: cities and industries by latitude and longitude. Edit, then run `python3 tools/fetch_region.py data`.
 
@@ -32,8 +38,9 @@ A good opening: Canon City Coal Mine to Pueblo Steel Works. Then bring iron ore 
 godot --headless --path . -s tests/test_economy.gd
 godot --headless --path . -s tests/test_rail.gd
 godot --path . --windowed -s tests/test_play.gd
+godot --path . --windowed -s tests/test_save.gd
 ```
 
 ## Credits
 Elevation: AWS Terrain Tiles (Mapzen; USGS and others). Imagery: USGS The National Map.
-Textures: Poly Haven (CC0). Train, building and industry models: AI-generated with Nano Banana 2 (pictures) and TRELLIS.2 (3D) on fal.
+Textures: Poly Haven (CC0). Train, building and industry models: AI-generated with Nano Banana 2 (pictures) and TRELLIS.2 (3D) on fal. Sounds: AI-generated with ElevenLabs Sound Effects v3 on fal.

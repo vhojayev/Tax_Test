@@ -6,6 +6,7 @@ const STATION_COST := 20000.0
 const RESALE := 0.5
 const BOND := 100000.0
 const BOND_RATE := 0.08
+const AUTOSAVE_SECONDS := 300.0
 const MONTHS: Array[String] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 var economy := Economy.new()
@@ -24,6 +25,10 @@ var speed := 1.0
 var tool := ""
 var overlay := -1
 var env: Environment
+var sound := Sound.new()
+var menu := GameMenu.new()
+var started := true                      ## false while the title menu is showing
+var save_name := ""
 var high_quality := true
 var engine := "mogul"                    ## the engine chosen for the next purchase
 
@@ -41,6 +46,14 @@ var _price_tex: ImageTexture
 var _refresh := 0.0
 var _next_number := 1
 var _last_year := 1880
+var _saved_day := 0.0
+var _saved_works := 0
+var _works := 0                          ## counts everything built, bought or sold
+var _until_autosave := AUTOSAVE_SECONDS
+
+## A saved game for the next scene to start from, and whether to skip the title.
+static var _load_next := ""
+static var _skip_title := false
 
 
 func _ready() -> void:
@@ -65,7 +78,14 @@ func _ready() -> void:
 		if not big:
 			l.visibility_range_end = 5000.0 if c.pop >= 2500 else 2600.0
 	_set_roughness()
-	economy.settle(720)
+	var saved := SaveFile.read(_load_next) if _load_next != "" else {}
+	var failed := _load_next != "" and saved.is_empty()
+	_load_next = ""
+	terrain.remember()
+	if saved.is_empty():
+		economy.settle(720)
+	else:
+		terrain.restore(saved.ground)
 	add_child(terrain)
 	terrain.plant_trees(Models.conifer())
 	surveyor.resample()
@@ -107,8 +127,117 @@ func _ready() -> void:
 	hud.engine_picked.connect(pick_engine)
 	hud.bond_pressed.connect(_bond)
 	hud.quality_toggled.connect(_toggle_quality)
+	hud.menu_pressed.connect(func(): menu.open())
+	hud.clicked.connect(func(): sound.play("click"))
+	sound.game = self
+	menu.game = self
+	add_child(sound)
+	add_child(menu)
+	menu.save_wanted.connect(func(n: String):
+		if save_game(n):
+			menu.close())
+	menu.load_wanted.connect(load_game)
+	menu.new_wanted.connect(func(): _restart(""))
+	menu.quit_wanted.connect(func():
+		_autosave()
+		get_tree().quit())
 	pick_tool("")
 	set_speed(1.0)
+	if not saved.is_empty():
+		_restore(saved)
+	elif failed:
+		hud.say("That saved game cannot be read")
+	# Show the title only when the game itself was started, not in tests.
+	if get_tree().current_scene == self and not _skip_title and saved.is_empty():
+		started = false
+		menu.open()
+	_skip_title = false
+
+
+# --- Saving ----------------------------------------------------------------
+
+func save_game(name_: String, quiet := false) -> bool:
+	var state := {
+		day = day, cash = cash, debt = debt, engine = engine, next_number = _next_number, last_year = _last_year,
+		ground = terrain.to_save(), economy = economy.to_save(),
+		demolished = towns.map(func(t: Town): return t.demolished),
+		trains = trains.map(func(t: Train): return t.to_save()),
+		view = [rig.focus, rig._want_distance, rig.yaw, rig.pitch],
+		name = save_name if quiet else name_,
+	}
+	state.merge(network.to_save())
+	var bad := SaveFile.write(name_, {date = date_text(), cash = cash, trains = trains.size()}, state)
+	if bad != "":
+		hud.say("Could not save: %s" % bad)
+		return false
+	if not quiet:
+		save_name = name_
+	_saved_day = day
+	_saved_works = _works
+	_until_autosave = AUTOSAVE_SECONDS
+	hud.say("Autosaved" if quiet else "Saved as %s" % name_)
+	return true
+
+
+func load_game(path: String) -> void:
+	if SaveFile.read(path).is_empty():
+		menu.close()
+		hud.say("That saved game cannot be read")
+		return
+	_restart(path)
+
+
+func _restart(path: String) -> void:
+	_load_next = path
+	_skip_title = true
+	get_tree().reload_current_scene()
+
+
+func unsaved() -> bool:
+	return _works != _saved_works or (day - _saved_day > 10.0 and not trains.is_empty())
+
+
+func _autosave() -> void:
+	if started and unsaved():
+		save_game(SaveFile.next_autosave(), true)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_inside_tree():
+		_autosave()
+
+
+## Rebuild everything the player had. The ground is already shaped.
+func _restore(d: Dictionary) -> void:
+	day = d.day
+	cash = d.cash
+	debt = d.debt
+	engine = d.engine
+	save_name = d.name
+	_next_number = d.next_number
+	_last_year = d.last_year
+	economy.restore(d.economy)
+	network.restore(d)
+	for id in network.nodes:
+		if network.nodes[id].station != "":
+			_show_station(id)
+	for id in network.edges:
+		_draw_track(id)
+	for id in _station_views:
+		_turn_station(id)
+	for i in mini(towns.size(), d.demolished.size()):
+		if not d.demolished[i].is_empty():
+			towns[i].clear(PackedVector3Array(d.demolished[i]), 0.5)
+	for saved: Dictionary in d.trains:
+		var t := Train.new()
+		add_child(t)
+		t.restore(saved, network, economy)
+		_welcome(t)
+	rig.jump(d.view[0], d.view[1])
+	rig.yaw = d.view[2]
+	rig.pitch = d.view[3]
+	_saved_day = day
+	hud.say("Welcome back. It is %s" % date_text())
 
 
 func _build_sky() -> void:
@@ -233,6 +362,14 @@ func _set_roughness() -> void:
 # --- Simulation ------------------------------------------------------------
 
 func _process(dt: float) -> void:
+	rig.frozen = menu.visible
+	if menu.visible:
+		_update_hud()
+		return
+	_until_autosave -= dt
+	if _until_autosave <= 0.0:
+		_until_autosave = AUTOSAVE_SECONDS
+		_autosave()
 	var left := minf(dt, 0.1) * speed
 	while left > 0.0:
 		var d := minf(left, 0.25)
@@ -276,9 +413,11 @@ func _bond(issue: bool) -> void:
 		if debt >= 500000.0:
 			hud.say("Banks will not lend more than $500,000")
 			return
+		_works += 1
 		debt += BOND
 		cash += BOND
 	elif debt > 0.0 and cash >= BOND:
+		_works += 1
 		debt -= BOND
 		cash -= BOND
 	else:
@@ -327,21 +466,28 @@ func place_station(pos: Vector3) -> int:
 			pos.y = terrain.height_at(pos.x, pos.z) + 0.55
 			id = network.add_node(pos, title)
 	cash -= STATION_COST
+	_works += 1
+	sound.play("station")
 	var at: Vector3 = network.nodes[id].pos
 	terrain.flatten(at - Vector3(0, 0.55, 0), 21.0, 22.0, 0.55)
 	terrain.refresh()
 	_clear_around(PackedVector3Array([at]), 27.0)
+	_show_station(id)
+	_turn_station(id)
+	surveyor.resample()
+	return id
+
+
+func _show_station(id: int) -> void:
+	var at: Vector3 = network.nodes[id].pos
 	var view := Node3D.new()
 	view.position = at
 	view.add_child(Models.station())
 	add_child(view)
-	var l := _label(title, at + Vector3(0, 22, 0), 24, Color(0.75, 0.92, 1.0))
+	var l := _label(network.nodes[id].station, at + Vector3(0, 22, 0), 24, Color(0.75, 0.92, 1.0))
 	l.visibility_range_end = 700
 	l.reparent(view)
 	_station_views[id] = view
-	_turn_station(id)
-	surveyor.resample()
-	return id
 
 
 func _station_name(pos: Vector3) -> String:
@@ -416,6 +562,8 @@ func lay_track(a: Dictionary, b: Dictionary) -> bool:
 		hud.say("This track costs %s" % Hud.money(plan.cost))
 		return false
 	cash -= plan.cost
+	_works += 1
+	sound.play("track")
 	var na := _node_for(a)
 	var nb := _node_for(b)
 	var id := network.add_edge(na, nb, plan.points, plan.cost)
@@ -542,9 +690,17 @@ func buy_train(stops: Array[int]) -> Train:
 	var ends := [network.nodes[stops[0]].station, network.nodes[stops[-1]].station]
 	t.setup("%d. %s to %s" % [_next_number, ends[0].replace(" Station", ""), ends[1].replace(" Station", "")], network, economy, stops, engine)
 	_next_number += 1
-	t.delivered.connect(_on_delivered)
-	trains.append(t)
+	_welcome(t)
+	_works += 1
+	sound.play("cash")
 	return t
+
+
+func _welcome(t: Train) -> void:
+	t.delivered.connect(_on_delivered)
+	t.left.connect(func(): sound.train_left(t))
+	t.arrived.connect(func(): sound.train_arrived(t))
+	trains.append(t)
 
 
 func year() -> int:
@@ -568,6 +724,8 @@ func sell_train(t: Train) -> void:
 	if not t in trains:
 		return
 	cash += t.spec.cost * RESALE
+	_works += 1
+	sound.play("cash")
 	if rig.follow == t:
 		rig.follow = null
 	trains.erase(t)
@@ -586,6 +744,8 @@ func swap_engine(t: Train, kind: String) -> bool:
 		hud.say("The exchange costs %s" % Hud.money(cost))
 		return false
 	cash -= cost
+	_works += 1
+	sound.play("cash")
 	t.set_engine(kind)
 	hud.say("%s now has a %s" % [t.title, Models.ENGINES[kind].title])
 	return true
@@ -593,6 +753,8 @@ func swap_engine(t: Train, kind: String) -> bool:
 
 func _on_delivered(amount: float, at: Vector3, text: String) -> void:
 	cash += amount
+	if speed <= 3.0 or at.distance_to(rig.focus) < 400.0:
+		sound.play("cash", -5.0)
 	var l := _label("+%s\n%s" % [Hud.money(amount), text], at + Vector3(0, 30, 0), 30, Color(0.65, 1.0, 0.6))
 	var tw := create_tween()
 	tw.tween_property(l, "position:y", at.y + 60, 3.0)
@@ -625,6 +787,8 @@ func remove_at(pos: Vector3) -> void:
 		_station_views[id].queue_free()
 		_station_views.erase(id)
 		cash += STATION_COST * 0.25
+		_works += 1
+		sound.play("remove")
 		if network.edges_of(id).is_empty():
 			network.nodes.erase(id)
 		return
@@ -636,6 +800,8 @@ func remove_at(pos: Vector3) -> void:
 		return
 	var e: Dictionary = network.edges[on.edge]
 	cash += e.cost * 0.25
+	_works += 1
+	sound.play("remove")
 	network.edges.erase(on.edge)
 	_track_views[on.edge].queue_free()
 	_track_views.erase(on.edge)
@@ -647,6 +813,10 @@ func remove_at(pos: Vector3) -> void:
 # --- Input -----------------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
+	if menu.visible:
+		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
+			menu.back()
+		return
 	if event is InputEventMouseMotion:
 		if event.button_mask & (MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE):
 			rig.turn(event.relative)
@@ -676,7 +846,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_4: pick_tool("remove")
 			KEY_SPACE: set_speed(1.0 if speed == 0.0 else 0.0)
 			KEY_ENTER: _confirm_train()
-			KEY_ESCAPE: _cancel()
+			KEY_ESCAPE:
+				if tool == "":
+					menu.open()
+				else:
+					_cancel()
+			KEY_F5: save_game(save_name if save_name != "" else "Quick save")
+			KEY_F9: menu.open("load")
+			KEY_M:
+				sound.set_muted(not sound.muted)
+				hud.say("Sound off" if sound.muted else "Sound on")
 			KEY_F11:
 				var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)

@@ -9,6 +9,22 @@ var edges := {}        ## id -> {a, b, points, length, cost}
 var _next := 1
 
 
+func to_save() -> Dictionary:
+	var n := {}
+	for id in nodes:
+		n[id] = {pos = nodes[id].pos, station = nodes[id].station}
+	return {nodes = n, edges = edges.duplicate(true), next = _next}
+
+
+func restore(d: Dictionary) -> void:
+	nodes = d.nodes
+	for id in nodes:
+		var p: Vector3 = nodes[id].pos
+		nodes[id].cells = Economy.cells_near(p.x, p.z, CATCH)
+	edges = d.edges
+	_next = d.next
+
+
 func add_node(pos: Vector3, station := "") -> int:
 	var id := _next
 	_next += 1

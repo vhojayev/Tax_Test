@@ -17,6 +17,7 @@ var heights := PackedFloat32Array()
 var paint := PackedByteArray()
 var locked := PackedByteArray()          ## ground already shaped for track or a town
 var forest := PackedByteArray()
+var _untouched := {}                     ## the ground before the player built anything
 var material := ShaderMaterial.new()
 var _height_tex: ImageTexture
 var _paint_tex: ImageTexture
@@ -75,6 +76,30 @@ func _height_image() -> Image:
 
 func _paint_image() -> Image:
 	return Image.create_from_data(N, N, false, Image.FORMAT_R8, paint)
+
+
+func remember() -> void:
+	_untouched = {heights = heights.duplicate(), paint = paint.duplicate(), locked = locked.duplicate()}
+
+
+## Only the ground the player has changed.
+func to_save() -> Dictionary:
+	var out := {at = PackedInt32Array(), heights = PackedFloat32Array(), paint = PackedByteArray(), locked = PackedByteArray()}
+	for i in N * N:
+		if heights[i] != _untouched.heights[i] or paint[i] != _untouched.paint[i] or locked[i] != _untouched.locked[i]:
+			out.at.append(i)
+			out.heights.append(heights[i])
+			out.paint.append(paint[i])
+			out.locked.append(locked[i])
+	return out
+
+
+func restore(d: Dictionary) -> void:
+	for k in d.at.size():
+		var i: int = d.at[k]
+		heights[i] = d.heights[k]
+		paint[i] = d.paint[k]
+		locked[i] = d.locked[k]
 
 
 func refresh() -> void:

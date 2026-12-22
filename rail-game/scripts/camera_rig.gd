@@ -35,7 +35,12 @@ func turn(rel: Vector2) -> void:
 	pitch = clampf(pitch + rel.y * 0.004, 0.06, 1.5)
 
 
+var frozen := false            ## while a menu is open, keys belong to the menu
+
 func _process(dt: float) -> void:
+	if frozen:
+		place()
+		return
 	var move := Vector2.ZERO
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): move.y -= 1
 	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): move.y += 1

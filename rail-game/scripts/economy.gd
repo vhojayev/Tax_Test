@@ -157,6 +157,22 @@ func _update_cargo(c: int) -> void:
 	stock[c] = moved
 
 
+func to_save() -> Dictionary:
+	return {stock = stock.duplicate(true), price = price.duplicate(true), produced = produced.duplicate(), consumed = consumed.duplicate(),
+		pending = _pending, rates = industries.map(func(i): return i.rate)}
+
+
+func restore(d: Dictionary) -> void:
+	for c in mini(CARGO_COUNT, d.stock.size()):
+		stock[c] = d.stock[c]
+		price[c] = d.price[c]
+	produced = d.produced
+	consumed = d.consumed
+	_pending = d.pending
+	for i in mini(industries.size(), d.rates.size()):
+		industries[i].rate = d.rates[i]
+
+
 # --- What a station sees ---------------------------------------------------
 
 static func cells_near(x: float, z: float, radius: float) -> PackedInt32Array:
