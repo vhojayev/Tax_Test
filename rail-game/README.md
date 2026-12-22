@@ -1,0 +1,36 @@
+# Front Range
+
+A railroad tycoon game on real Colorado terrain, made with Godot 4.5.
+First playable slice: 5 cities, 3 cargoes (coal, iron ore, steel), 1 locomotive type.
+
+## Run it
+Open `project.godot` in [Godot 4.5](https://godotengine.org/download) and press F5.
+
+## Play
+| Key | Action |
+|---|---|
+| WASD, right-drag, wheel | Move, turn, zoom |
+| 1 | Station: near a town, mine or mill |
+| 2 | Track: click a start, then an end. The route finds its own way around hills |
+| 3 | Train: click two or more stations, then Buy train |
+| 4 | Remove track or a station |
+| Space, Esc, F11 | Pause, cancel, full screen |
+
+A good opening: Canon City Coal Mine to Pueblo Steel Works. Then bring iron ore to the mill, and carry its steel to the cities.
+
+## Layout
+- `scripts/economy.gd`: the whole economy. No graphics code, so it can be deepened separately.
+- `scripts/surveyor.gd`, `rail_network.gd`, `train.gd`: routes, track graph, trains.
+- `scripts/terrain.gd`, `town.gd`, `models.gd`: visuals. Models are placeholders built in code.
+- `data/places.json`: cities and industries by latitude and longitude. Edit, then run `python3 tools/fetch_region.py data`.
+
+## Tests
+```bash
+godot --headless --path . -s tests/test_economy.gd
+godot --headless --path . -s tests/test_rail.gd
+godot --path . --windowed -s tests/test_play.gd
+```
+
+## Credits
+Elevation: AWS Terrain Tiles (Mapzen; USGS and others). Imagery: USGS The National Map.
+Textures: Poly Haven (CC0).
