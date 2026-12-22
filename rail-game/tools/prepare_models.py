@@ -24,15 +24,41 @@ SIMPLE = {
     "depot":  dict(size=26.0, turn=0,   tris=18000, tex=2048),
     "mine":   dict(size=30.0, turn=0,   tris=26000, tex=2048),
     "mill":   dict(size=95.0, turn=0,   tris=45000, tex=2048),
-    "gondola": dict(size=9.0, turn=90,  tris=15000, tex=2048),
 }
-# Raw-space wheel centres along the length, height above the lowest point, radius, and band across.
-LOCO = dict(size=10.0, turn=180, tris=75000, tex=4096, wheels=[
-    ("driver_0", -0.0913, 0.0793, 0.0800), ("driver_1", 0.0913, 0.0800, 0.0808), ("driver_2", 0.2967, 0.0775, 0.0775),
-    ("small_0", -0.3413, 0.0442, 0.0410)], band=(0.050, 0.0985))
-TENDER = dict(size=6.9, turn=0, tris=26000, tex=2048, wheels=[
-    ("small_0", -0.3333, 0.0777, 0.081), ("small_1", -0.1360, 0.0777, 0.081),
-    ("small_2", 0.1347, 0.0777, 0.081), ("small_3", 0.3347, 0.0777, 0.081)], band=(0.097, 0.130))
+# Vehicles. Positions are in raw space after "pre" (turn so that the front faces -Y): along the length,
+# height above the lowest point, radius. "band": how far from the middle the wheels sit, "rods": frozen rods
+# to cut away (across, along, height); the game draws moving ones.
+VEHICLES = {
+    "loco": dict(size=10.0, tris=75000, tex=4096, band=(0.050, 0.0985), wheels=[
+        ("driver_0", -0.0913, 0.0793, 0.0800), ("driver_1", 0.0913, 0.0800, 0.0808), ("driver_2", 0.2967, 0.0775, 0.0775),
+        ("small_0", -0.3413, 0.0442, 0.0410)],
+        rods=[((0.0985, 1), (-0.170, 0.335), (0.055, 0.118)), ((0.090, 0.0985), (0.165, 0.225), (0.055, 0.100))]),
+    "american": dict(size=9.6, pre=-90, tris=70000, tex=2048, band=(0.055, 0.0975), wheels=[
+        ("driver_0", 0.0795, 0.0935, 0.0930), ("driver_1", 0.3100, 0.0935, 0.0930),
+        ("small_0", -0.3280, 0.0425, 0.0410), ("small_1", -0.1475, 0.0420, 0.0405)],
+        rods=[((0.0975, 0.137), (-0.203, 0.350), (0.075, 0.155))]),
+    "tenwheeler": dict(raw="tenw", size=10.6, tris=70000, tex=2048, band=(0.055, 0.0975), wheels=[
+        ("driver_0", -0.0543, 0.0875, 0.0790), ("driver_1", 0.0990, 0.0850, 0.0785), ("driver_2", 0.3015, 0.0800, 0.0775),
+        ("small_0", -0.3590, 0.0380, 0.0425), ("small_1", -0.1680, 0.0500, 0.0400)],
+        rods=[((0.0975, 0.128), (-0.213, 0.350), (0.030, 0.124))]),
+    "consolidation": dict(raw="consol", size=11.0, tris=75000, tex=2048, band=(0.050, 0.0865), wheels=[
+        ("driver_0", -0.1240, 0.0660, 0.0655), ("driver_1", 0.0160, 0.0660, 0.0655),
+        ("driver_2", 0.1540, 0.0660, 0.0655), ("driver_3", 0.2960, 0.0640, 0.0640), ("small_0", -0.3630, 0.0430, 0.0435)],
+        rods=[((0.0865, 0.128), (-0.213, 0.335), (0.010, 0.098)), ((0.0865, 0.150), (-0.165, -0.060), (0.010, 0.130))]),
+    "shay": dict(size=10.0, tris=70000, tex=2048, band=(0.050, 0.1000), wheels=[
+        ("small_0", -0.3740, 0.0605, 0.0610), ("small_1", -0.2260, 0.0605, 0.0610),
+        ("small_2", 0.2370, 0.0605, 0.0610), ("small_3", 0.3640, 0.0605, 0.0610)]),
+    "tender": dict(size=6.9, turn=0, tris=26000, tex=2048, band=(0.097, 0.130), wheels=[
+        ("small_0", -0.3333, 0.0777, 0.081), ("small_1", -0.1360, 0.0777, 0.081),
+        ("small_2", 0.1347, 0.0777, 0.081), ("small_3", 0.3347, 0.0777, 0.081)]),
+    # Both wheels of an axle in one piece keeps long trains cheap to draw.
+    "gondola": dict(size=9.0, pre=-90, tris=13000, tex=2048, band=(0.062, 0.100), axles=True, wheels=[
+        ("small_0", -0.3870, 0.0570, 0.0560), ("small_1", -0.2390, 0.0570, 0.0560),
+        ("small_2", 0.2430, 0.0570, 0.0560), ("small_3", 0.3970, 0.0570, 0.0560)]),
+}
+# Repaint the green of the tender to match other engines.
+for paint, colour in dict(maroon=(0.20, 0.030, 0.045), blue=(0.05, 0.08, 0.19), black=(0.09, 0.09, 0.095)).items():
+    VEHICLES["tender_" + paint] = dict(VEHICLES["tender"], raw="tender", paint=colour)
 
 
 def load(name):
@@ -91,7 +117,8 @@ def separate(ob, name, test):
 
 
 FAR = dict(bldg=700, hotel=900, shop=700, house1=700, house2=800, depot=1000, mine=2500, mill=5000,
-    gondola=900, heap=350, loco=5000, tender=2000)
+    gondola=900, heap=350, loco=5000, american=4000, tenwheeler=4000, consolidation=4500, shay=4500,
+    tender=2000, tender_maroon=2000, tender_blue=2000, tender_black=2000)
 
 
 def add_far(name, obs):
@@ -201,6 +228,12 @@ def finish(name, obs, size, turn, tex, floor):
         for p in o.data.polygons:
             p.use_smooth = True
         o.data.set_sharp_from_angle(angle=math.radians(40))
+        # Let large flat faces decide the shading, or they pick up false highlights from their edges.
+        mod = o.modifiers.new("n", "WEIGHTED_NORMAL")
+        mod.keep_sharp = True
+        mod.weight = 100
+        bpy.context.view_layer.objects.active = o
+        bpy.ops.object.modifier_apply(modifier="n")
     far = add_far(name, obs)
     print("  far", len(far.data.polygons))
     for img in bpy.data.images:
@@ -215,26 +248,50 @@ def low(ob):
     return min(v.co.z for v in ob.data.vertices)
 
 
+def repaint(ob, colour):
+    """Give every greenish pixel of the colour texture a new hue, keeping its brightness."""
+    nodes = ob.data.materials[0].node_tree
+    bsdf = next(n for n in nodes.nodes if n.type == "BSDF_PRINCIPLED")
+    source = bsdf.inputs["Base Color"].links[0].from_node
+    while source.type != "TEX_IMAGE":
+        source = next(i for i in source.inputs if i.links).links[0].from_node
+    img = source.image
+    px = np.empty(img.size[0] * img.size[1] * 4, np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(-1, 4)
+    red, green, blue = px[:, 0], px[:, 1], px[:, 2]
+    amount = np.clip((green - np.maximum(red, blue)) / np.maximum(green, 0.02) / 0.10 - 0.8, 0, 1) * (green > red)
+    target = np.array(colour) / np.mean(colour) * px[:, :3].mean(1, keepdims=True)
+    target *= np.mean(colour) / 0.13
+    px[:, :3] = px[:, :3] * (1 - amount[:, None]) + target * amount[:, None]
+    img.pixels.foreach_set(np.clip(px, 0, 1).ravel())
+    img.update()
+    img.pack()
+
+
 def vehicle(name, c):
-    ob = load(name)
-    floor = low(ob)
+    ob = load(c.get("raw", name))
+    ob.data.transform(Matrix.Rotation(math.radians(c.get("pre", 0)), 4, "Z"))
+    if "paint" in c:
+        repaint(ob, c["paint"])
+    floor = float(np.percentile([v.co.z for v in ob.data.vertices], 0.02))
     a, b = c["band"]
     parts = []
-    if name == "loco":
-        # The generated rods are frozen in place; the game draws moving ones instead.
-        rods = separate(ob, "rods", lambda p: (abs(p.x) > b and -0.170 < p.y < 0.335 and 0.055 < p.z - floor < 0.118)
-            or (0.090 < abs(p.x) <= b and 0.165 < p.y < 0.225 and 0.055 < p.z - floor < 0.100))
+    for across, along, height in c.get("rods", []):
+        rods = separate(ob, "rods", lambda p: across[0] < abs(p.x) <= across[1] and along[0] < p.y < along[1]
+            and height[0] < p.z - floor < height[1])
         bpy.data.objects.remove(rods)
     for wname, y, h, r in c["wheels"]:
-        for side, tag in [(-1, "a"), (1, "b")]:
-            z = floor + h
-            w = separate(ob, f"{wname}_{tag}", lambda p: a < p.x * side < b and (p.y - y) ** 2 + (p.z - z) ** 2 < (r * 1.02) ** 2)
+        z = floor + h
+        for side, tag in [(0, "ab")] if c.get("axles") else [(-1, "a"), (1, "b")]:
+            w = separate(ob, f"{wname}_{tag}", lambda p: a < (p.x * side if side else abs(p.x)) < b
+                and (p.y - y) ** 2 + (p.z - z) ** 2 < (r * 1.02) ** 2)
             w["pivot"] = ((a + b) / 2 * side, y, z)
             simplify(w, 3500 if "driver" in wname else 1500)
             parts.append(w)
     ob.name = "body"
     simplify(ob, c["tris"])
-    finish(name, [ob] + parts, c["size"], c["turn"], c["tex"], floor)
+    finish(name, [ob] + parts, c["size"], c.get("turn", 180), c["tex"], floor)
 
 
 def heap():
@@ -255,9 +312,8 @@ for n, c in SIMPLE.items():
     simplify(o, c["tris"])
     o.name = "body"
     finish(n, [o], c["size"], c["turn"], c["tex"], f)
-if not ONLY or "loco" in ONLY:
-    vehicle("loco", LOCO)
-if not ONLY or "tender" in ONLY:
-    vehicle("tender", TENDER)
+for n, c in VEHICLES.items():
+    if not ONLY or n in ONLY:
+        vehicle(n, c)
 if not ONLY or "heap" in ONLY:
     heap()

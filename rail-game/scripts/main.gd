@@ -3,7 +3,7 @@ extends Node3D
 ## Ties the economy, the railway and the visuals together.
 
 const STATION_COST := 20000.0
-const TRAIN_COST := 24000.0
+const RESALE := 0.5
 const BOND := 100000.0
 const BOND_RATE := 0.08
 const MONTHS: Array[String] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -25,6 +25,7 @@ var tool := ""
 var overlay := -1
 var env: Environment
 var high_quality := true
+var engine := "mogul"                    ## the engine chosen for the next purchase
 
 var _track_views := {}                   ## edge id -> Node3D
 var _station_views := {}                 ## node id -> Node3D
@@ -38,6 +39,8 @@ var _dirty := false
 var _dragged := 0.0
 var _price_tex: ImageTexture
 var _refresh := 0.0
+var _next_number := 1
+var _last_year := 1880
 
 
 func _ready() -> void:
@@ -50,12 +53,17 @@ func _ready() -> void:
 	for c in data.cities:
 		economy.add_city(c.name, c.x, c.z, c.pop)
 		var town := Town.new()
+		town.build(terrain, terrain.on_ground(c.x, c.z), c.pop, hash(c.name))
 		var at := terrain.on_ground(c.x, c.z)
-		town.build(terrain, at, c.pop, hash(c.name))
 		add_child(town)
 		towns.append(town)
 		places.append({name = c.name, pos = at})
-		_label(c.name, at + Vector3(0, 48, 0), 40, Color(1, 0.96, 0.88)).add_to_group("place_names")
+		# Big places can be read from anywhere, small ones only from nearer.
+		var big: bool = c.pop >= 8000
+		var l := _label(c.name, at + Vector3(0, 48, 0), 40 if big else (32 if c.pop >= 2500 else 27), Color(1, 0.96, 0.88))
+		l.add_to_group("place_names")
+		if not big:
+			l.visibility_range_end = 5000.0 if c.pop >= 2500 else 2600.0
 	_set_roughness()
 	economy.settle(720)
 	add_child(terrain)
@@ -94,6 +102,9 @@ func _ready() -> void:
 	hud.train_clicked.connect(func(t: Train):
 		rig.follow = t
 		rig._want_distance = 60.0)
+	hud.train_sold.connect(sell_train)
+	hud.engine_swapped.connect(swap_engine)
+	hud.engine_picked.connect(pick_engine)
 	hud.bond_pressed.connect(_bond)
 	hud.quality_toggled.connect(_toggle_quality)
 	pick_tool("")
@@ -182,9 +193,9 @@ func _build_industry(i: Dictionary) -> void:
 		var p := Models.smoke(36, 16.0, 9.0, 0.16)
 		p.position = s
 		made.node.add_child(p)
-	places.append({name = i.name, pos = at})
+	places.append({name = i.name, pos = at, industry = true})
 	var l := _label(i.name, at + Vector3(0, 50, 0), 26, Color(1, 0.80, 0.55))
-	l.visibility_range_end = 2400
+	l.visibility_range_end = 1500
 	l.add_to_group("place_names")
 
 
@@ -250,7 +261,7 @@ func step(days: float) -> void:
 	economy.advance(days)
 	for t in trains:
 		t.advance(days)
-		cash -= Train.UPKEEP_PER_DAY * days
+		cash -= t.spec.upkeep * days
 	cash -= debt * BOND_RATE / 365.0 * days
 
 
@@ -285,13 +296,14 @@ func pick_tool(t: String) -> void:
 	_marker.visible = false
 	hud.cursor.text = ""
 	hud.confirm.visible = false
+	hud.show_engines(tool == "train", year(), engine)
 	for k in hud.tools:
 		hud.tools[k].set_pressed_no_signal(k == tool)
 	hud.hint.text = {
 		"": "WASD to move, right-drag to turn, wheel to zoom. Start by placing two stations.",
 		"station": "Click near a town, mine or mill, or on existing track.",
 		"track": "Click a station to start, then click another. The surveyor finds the route.",
-		"train": "Click two or more connected stations, then Buy train.",
+		"train": "Choose an engine, click two or more connected stations, then Buy train.",
 		"remove": "Click a train's track or a station with no trains using it.",
 	}[tool]
 
@@ -337,12 +349,14 @@ func _station_name(pos: Vector3) -> String:
 	var best_d := 320.0
 	for p in places:
 		var d: float = Vector2(p.pos.x - pos.x, p.pos.z - pos.z).length()
+		if p.has("industry") and d < 130.0:
+			d *= 0.3   # a station beside a mine or mill is there to serve it
 		if d < best_d:
 			best_d = d
 			best = p.name
 	var used := 0
 	for n in network.nodes.values():
-		if n.station.begins_with(best):
+		if n.station.begins_with(best + " Station"):
 			used += 1
 	return best + " Station" if used == 0 else "%s Station %d" % [best, used + 1]
 
@@ -518,17 +532,63 @@ func buy_train(stops: Array[int]) -> Train:
 		if network.route(stops[i], stops[(i + 1) % stops.size()]).is_empty():
 			hud.say("No track from %s to %s" % [network.nodes[stops[i]].station, network.nodes[stops[(i + 1) % stops.size()]].station])
 			return null
-	if cash < TRAIN_COST:
-		hud.say("A train costs %s" % Hud.money(TRAIN_COST))
+	var cost: float = Models.ENGINES[engine].cost
+	if cash < cost:
+		hud.say("This train costs %s" % Hud.money(cost))
 		return null
-	cash -= TRAIN_COST
+	cash -= cost
 	var t := Train.new()
 	add_child(t)
 	var ends := [network.nodes[stops[0]].station, network.nodes[stops[-1]].station]
-	t.setup("%d. %s to %s" % [trains.size() + 1, ends[0].replace(" Station", ""), ends[1].replace(" Station", "")], network, economy, stops)
+	t.setup("%d. %s to %s" % [_next_number, ends[0].replace(" Station", ""), ends[1].replace(" Station", "")], network, economy, stops, engine)
+	_next_number += 1
 	t.delivered.connect(_on_delivered)
 	trains.append(t)
 	return t
+
+
+func year() -> int:
+	return 1880 + int(day / 365.0)
+
+
+func pick_engine(kind: String) -> void:
+	if Models.ENGINES[kind].year > year():
+		hud.say("The %s arrives in %d" % [Models.ENGINES[kind].title, Models.ENGINES[kind].year])
+	else:
+		engine = kind
+	hud.show_engines(tool == "train", year(), engine)
+	_show_price()
+
+
+func _show_price() -> void:
+	hud.confirm.text = "Buy train  %s" % Hud.money(Models.ENGINES[engine].cost)
+
+
+func sell_train(t: Train) -> void:
+	if not t in trains:
+		return
+	cash += t.spec.cost * RESALE
+	if rig.follow == t:
+		rig.follow = null
+	trains.erase(t)
+	t.queue_free()
+	hud.selected = null
+	hud.show_trains(trains)
+	hud.say("Sold for %s" % Hud.money(t.spec.cost * RESALE))
+
+
+## Trade in the old engine for a new one; the train keeps its route and its load.
+func swap_engine(t: Train, kind: String) -> bool:
+	var cost: float = Models.ENGINES[kind].cost - t.spec.cost * RESALE
+	if kind == t.engine or Models.ENGINES[kind].year > year():
+		return false
+	if cash < cost:
+		hud.say("The exchange costs %s" % Hud.money(cost))
+		return false
+	cash -= cost
+	t.set_engine(kind)
+	hud.say("%s now has a %s" % [t.title, Models.ENGINES[kind].title])
+	return true
 
 
 func _on_delivered(amount: float, at: Vector3, text: String) -> void:
@@ -653,7 +713,7 @@ func _click(pos: Vector3) -> void:
 			if id >= 0 and (_picked.is_empty() or _picked[-1] != id):
 				_picked.append(id)
 				hud.confirm.visible = _picked.size() >= 2
-				hud.confirm.text = "Buy train  %s" % Hud.money(TRAIN_COST)
+				_show_price()
 				hud.hint.text = "Route: " + ", ".join(_picked.map(func(i): return network.nodes[i].station))
 		"remove":
 			remove_at(pos)
@@ -725,15 +785,21 @@ func _update_overlay() -> void:
 
 
 func date_text() -> String:
-	var year := int(day / 365.0)
-	return "%s %d" % [MONTHS[mini(11, int(fposmod(day, 365.0) / 30.42))], 1880 + year]
+	return "%s %d" % [MONTHS[mini(11, int(fposmod(day, 365.0) / 30.42))], year()]
 
 
 func _update_hud() -> void:
 	hud.cash.text = Hud.money(cash)
 	hud.debt.text = "Bonds %s" % Hud.money(debt)
 	hud.date.text = date_text()
+	hud.year = year()
 	hud.show_trains(trains)
+	if year() != _last_year:
+		_last_year = year()
+		for e: Dictionary in Models.ENGINES.values():
+			if e.year == _last_year and e.year > 1880:
+				hud.say("New engine on sale: %s" % e.title)
+		hud.show_engines(tool == "train", year(), engine)
 	_update_overlay()
 	_describe_place()
 
@@ -751,8 +817,11 @@ func _describe_place() -> void:
 		title = network.nodes[id].station
 		cells = network.nodes[id].cells
 	else:
+		var nearest := 150.0
 		for c in economy.cities:
-			if Vector2(c.x - hit.x, c.z - hit.z).length() < 150:
+			var d := Vector2(c.x - hit.x, c.z - hit.z).length()
+			if d < nearest:
+				nearest = d
 				title = c.name
 				cells = PackedInt32Array([c.cell])
 				extra = "Population %d. Buys coal and steel." % c.pop

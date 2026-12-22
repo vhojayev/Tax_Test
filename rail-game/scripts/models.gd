@@ -83,7 +83,7 @@ class Builder:
 
 
 ## Beyond this many metres the light "far" mesh inside each model takes over.
-const FAR_FROM := {loco = 170.0, tender = 130.0, gondola = 110.0, heap = 90.0, mine = 380.0, mill = 700.0, hotel = 230.0, bldg = 200.0, shop = 200.0, depot = 260.0}
+const FAR_FROM := {loco = 170.0, tender = 130.0, tender_maroon = 130.0, tender_blue = 130.0, tender_black = 130.0, gondola = 110.0, heap = 90.0, mine = 380.0, mill = 700.0, hotel = 230.0, bldg = 200.0, shop = 200.0, depot = 260.0}
 
 static func scene(name: String) -> Node3D:
 	var root: Node3D = (load("res://models/%s.glb" % name) as PackedScene).instantiate()
@@ -110,7 +110,8 @@ static func _range(n: GeometryInstance3D, name: String, far: bool) -> void:
 
 
 static var _tuned := {}
-const LIFT := {loco = 1.4, tender = 1.35, gondola = 1.5, mine = 1.6, mill = 1.7, depot = 1.3, heap = 0.8}
+const LIFT := {loco = 1.4, tender = 1.35, tender_maroon = 1.35, tender_blue = 1.35, tender_black = 1.35, american = 1.15, tenwheeler = 1.1,
+	consolidation = 0.95, shay = 1.1, gondola = 1.5, mine = 1.6, mill = 1.7, depot = 1.3, heap = 0.8}
 
 
 static var _meshes := {}
@@ -159,64 +160,103 @@ static func _parts(root: Node3D, prefix: String) -> Array[Node3D]:
 	return out
 
 
-const CRANK := 0.30          ## how far the rods sit from the wheel centre
-const DRIVER_R := 0.80
-const MAIN_ROD := 1.95
-const DRIVER_Z: Array[float] = [-0.913, 0.913, 2.967]
+## The engines on sale. climb: how much hills slow it (lower is better). upkeep: dollars a day.
+## The rest places moving parts on the model, in metres: driver and small wheel radius, crank throw,
+## rod: the driver that the main rod turns, its length, distance of the two rods from the middle, and
+## the height of the cylinder.
+const ENGINES := {
+	american = {title = "American 4-4-0", year = 1872, cost = 17000.0, speed = 42.0, climb = 26.0, cars = 5, upkeep = 9.0,
+		about = "Quick and cheap, weak on hills", model = "american", tender = "tender_maroon", length = 9.6,
+		driver_r = 0.89, small_r = 0.39, crank = 0.30, rod = [0, 1.92, 0.99, 1.09, 1.09], stack = Vector3(0, 4.95, -2.5)},
+	mogul = {title = "Mogul 2-6-0", year = 1878, cost = 24000.0, speed = 34.0, climb = 16.0, cars = 8, upkeep = 14.0,
+		about = "Good all-round freight engine", model = "loco", tender = "tender", length = 10.0,
+		driver_r = 0.80, small_r = 0.41, crank = 0.30, rod = [1, 1.95, 1.04, 1.12, 0.87], stack = Vector3(0, 5.4, -2.45)},
+	shay = {title = "Shay geared", year = 1881, cost = 21000.0, speed = 18.0, climb = 2.5, cars = 8, upkeep = 11.0,
+		about = "Slow, but hills hardly matter", model = "shay", tender = "", length = 10.0,
+		driver_r = 0.6, small_r = 0.605, crank = 0.0, rod = [], stack = Vector3(0, 4.85, -3.2)},
+	consolidation = {title = "Consolidation 2-8-0", year = 1883, cost = 39000.0, speed = 31.0, climb = 9.0, cars = 14, upkeep = 24.0,
+		about = "Hauls the longest trains", model = "consolidation", tender = "tender_black", length = 11.0,
+		driver_r = 0.72, small_r = 0.47, crank = 0.27, rod = [2, 3.06, 1.01, 1.18, 0.74], stack = Vector3(0, 4.95, -3.2)},
+	tenwheeler = {title = "Ten-wheeler 4-6-0", year = 1886, cost = 44000.0, speed = 50.0, climb = 15.0, cars = 9, upkeep = 25.0,
+		about = "The fastest engine on the line", model = "tenwheeler", tender = "tender_blue", length = 10.6,
+		driver_r = 0.84, small_r = 0.44, crank = 0.31, rod = [1, 2.40, 1.09, 1.20, 1.06], stack = Vector3(0, 4.6, -2.97)},
+}
 
-## 2-6-0 Mogul. Returns {node, drivers, small, rods, stack}
-static func locomotive() -> Dictionary:
+## Returns {node, spec, drivers, small, rods, stack}
+static func locomotive(kind: String) -> Dictionary:
+	var spec: Dictionary = ENGINES[kind]
 	var root := Node3D.new()
-	root.add_child(scene("loco"))
-	var rods: Array[Dictionary] = []
+	root.add_child(scene(spec.model))
+	var out := {node = root, spec = spec, drivers = _parts(root, "driver"), small = _parts(root, "small"), rods = [] as Array[Dictionary], stack = spec.stack}
+	if spec.rod.is_empty():
+		return out
+	var hub: float = spec.driver_r * 0.16
 	for s in [-1.0, 1.0]:
-		var side := Builder.new()
-		side.box("steel", Vector3(0.05, 0.13, DRIVER_Z[2] - DRIVER_Z[0]), Vector3(0, 0, (DRIVER_Z[2] + DRIVER_Z[0]) / 2 - DRIVER_Z[1]))
-		for z in DRIVER_Z:
-			side.cyl("steel", 0.13, 0.13, 0.09, Vector3(0, 0, z - DRIVER_Z[1]), "x", 16).cyl("brass", 0.06, 0.06, 0.13, Vector3(0, 0, z - DRIVER_Z[1]), "x", 12)
+		var wheels: Array[Node3D] = out.drivers.filter(func(w): return w.get_meta("side") == s)
+		wheels.sort_custom(func(a, b): return a.position.z < b.position.z)
+		var main_wheel := wheels[spec.rod[0]]
+		var parts := Builder.new()
+		var from := wheels[0].position - main_wheel.position
+		var to := wheels[-1].position - main_wheel.position
+		var bar := to - from
+		parts.box("steel", Vector3(0.05, 0.12, bar.length()), (from + to) / 2 * Vector3(0, 1, 1), Basis(Vector3.RIGHT, -atan2(bar.y, bar.z)))
+		for w in wheels:
+			var at := (w.position - main_wheel.position) * Vector3(0, 1, 1)
+			parts.cyl("steel", 0.13, 0.13, 0.09, at, "x", 16).cyl("brass", 0.06, 0.06, 0.13, at, "x", 12)
+			# A cap where the frozen rods were cut from the wheel, and a crank pin.
+			var cap := Builder.new()
+			var out_x: float = s * (spec.rod[2] - 0.045) - w.position.x
+			cap.cyl("rust", hub, hub, 0.06, Vector3(out_x, 0, 0), "x", 16)
+			var cap_node := cap.node()
+			_range(cap_node, spec.model, false)
+			w.add_child(cap_node)
+		var length: float = spec.rod[1]
 		var main_rod := Builder.new()
-		main_rod.box("steel", Vector3(0.05, 0.12, MAIN_ROD), Vector3(0, 0, -MAIN_ROD / 2))
-		main_rod.cyl("steel", 0.14, 0.14, 0.08, Vector3.ZERO, "x", 16).cyl("steel", 0.10, 0.10, 0.08, Vector3(0, 0, -MAIN_ROD), "x", 16)
+		main_rod.box("steel", Vector3(0.05, 0.12, length), Vector3(0, 0, -length / 2))
+		main_rod.cyl("steel", 0.14, 0.14, 0.08, Vector3.ZERO, "x", 16).cyl("steel", 0.10, 0.10, 0.08, Vector3(0, 0, -length), "x", 16)
 		var head := Builder.new()
 		head.box("steel", Vector3(0.14, 0.26, 0.30), Vector3.ZERO).cyl("steel", 0.04, 0.04, 1.3, Vector3(0, 0, -0.65), "z", 10)
 		var guides := Builder.new()
 		for y in [-0.17, 0.17]:
-			guides.box("steel", Vector3(0.09, 0.05, 1.25), Vector3(s * 1.18, 0.87 + y, -1.12))
-		var guide := guides.node()
-		_range(guide, "loco", false)
-		root.add_child(guide)
-		var set_ := {side = s, coupling = side.node(), main = main_rod.node(), head = head.node()}
-		for k in ["coupling", "main", "head"]:
-			root.add_child(set_[k])
-			_range(set_[k], "loco", false)
-		rods.append(set_)
-	return {node = root, drivers = _parts(root, "driver"), small = _parts(root, "small"), rods = rods, stack = Vector3(0, 5.4, -2.45)}
+			guides.box("steel", Vector3(0.09, 0.05, 1.25), Vector3(s * (spec.rod[3] + 0.06), spec.rod[4] + y, main_wheel.position.z - length - 0.12))
+		var set_ := {side = s, axle = main_wheel.position, coupling = parts.node(), main = main_rod.node(), head = head.node()}
+		for n: MeshInstance3D in [set_.coupling, set_.main, set_.head, guides.node()]:
+			root.add_child(n)
+			_range(n, spec.model, false)
+		out.rods.append(set_)
+	return out
 
 
 ## Move wheels and rods to match the distance travelled.
 static func turn_wheels(loco: Dictionary, travelled: float) -> void:
-	var a := -travelled / DRIVER_R
+	var spec: Dictionary = loco.spec
+	var a: float = -travelled / spec.driver_r
 	for w: Node3D in loco.drivers:
 		w.rotation.x = a + (PI / 2 if w.get_meta("side") > 0 else 0.0)
 	for w: Node3D in loco.small:
-		w.rotation.x = -travelled / 0.41
+		w.rotation.x = -travelled / spec.small_r
 	for r: Dictionary in loco.rods:
 		var q := a + (PI / 2 if r.side > 0 else 0.0)
-		var pin := Vector3(0, DRIVER_R - cos(q) * CRANK, DRIVER_Z[1] - sin(q) * CRANK)
-		r.coupling.position = pin + Vector3(r.side * 1.04, 0, 0)
-		var drop := pin.y - 0.87
-		r.main.position = pin + Vector3(r.side * 1.12, 0, 0)
-		r.main.rotation.x = -asin(drop / MAIN_ROD)
-		r.head.position = Vector3(r.side * 1.18, 0.87, pin.z - sqrt(MAIN_ROD * MAIN_ROD - drop * drop))
+		var length: float = spec.rod[1]
+		var height: float = spec.rod[4]
+		var pin := Vector3(0, r.axle.y - cos(q) * spec.crank, r.axle.z - sin(q) * spec.crank)
+		r.coupling.position = pin + Vector3(r.side * spec.rod[2], 0, 0)
+		var drop := pin.y - height
+		r.main.position = pin + Vector3(r.side * spec.rod[3], 0, 0)
+		r.main.rotation.x = -asin(drop / length)
+		r.head.position = Vector3(r.side * (spec.rod[3] + 0.06), height, pin.z - sqrt(length * length - drop * drop))
 
 
-## kind: -1 for the tender, otherwise the cargo carried. Returns {node, wheels}
+static func tender(name: String) -> Dictionary:
+	var root := Node3D.new()
+	root.add_child(scene(name))
+	return {node = root, wheels = _parts(root, "small")}
+
+
+## Returns {node, wheels}
 static func car(kind: int) -> Dictionary:
 	var root := Node3D.new()
-	if kind < 0:
-		root.add_child(scene("tender"))
-		return {node = root, wheels = _parts(root, "small")}
-	root.add_child(piece("gondola"))
+	root.add_child(scene("gondola"))
 	if kind == Economy.STEEL:
 		var cargo := Builder.new()
 		for y in 3:
@@ -229,7 +269,7 @@ static func car(kind: int) -> Dictionary:
 			h.position = Vector3(0, 1.62, z - 0.1)
 			h.scale = Vector3(1.0, 1.0, 1.0)
 			root.add_child(h)
-	return {node = root, wheels = [] as Array[Node3D]}
+	return {node = root, wheels = _parts(root, "small")}
 
 
 static var _ore: BaseMaterial3D

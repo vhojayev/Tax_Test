@@ -15,6 +15,8 @@ func build(terrain: Terrain, center: Vector3, pop: float, seed_: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_
 	var radius := 56.0 + sqrt(pop) * 0.78
+	terrain.soften(center, radius)
+	center = terrain.on_ground(center.x, center.z)
 	var turn := rng.randf_range(-0.25, 0.25)
 	var n := int(radius / BLOCK_Z) + 1
 	for bz in range(-n, n + 1):
@@ -48,10 +50,21 @@ func _pick(rng: RandomNumberGenerator, central: bool) -> String:
 
 
 func _place(terrain: Terrain, kind: String, tint: int, at: Vector2, yaw: float) -> void:
+	if maxf(absf(at.x), absf(at.y)) > Terrain.HALF - 12.0:
+		return
 	if terrain.locked[roundi((at.y + Terrain.HALF) / Terrain.CELL) * Terrain.N + roundi((at.x + Terrain.HALF) / Terrain.CELL)]:
 		return
+	# Mountain towns: stand on the lowest corner, and leave slopes too steep to build on empty.
+	var low := INF
+	var high := -INF
+	for corner: Vector2 in [Vector2(-5, -5), Vector2(5, -5), Vector2(-5, 5), Vector2(5, 5)]:
+		var h := terrain.height_at(at.x + corner.x, at.y + corner.y)
+		low = minf(low, h)
+		high = maxf(high, h)
+	if high - low > 3.6:
+		return
 	var b := Models.piece(kind, tint, 4500.0)
-	b.position = terrain.on_ground(at.x, at.y) - Vector3(0, 0.35, 0)
+	b.position = Vector3(at.x, low - 0.35, at.y)
 	b.rotation.y = yaw
 	add_child(b)
 	_buildings.append(b)

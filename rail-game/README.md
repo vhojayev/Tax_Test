@@ -1,7 +1,8 @@
 # Front Range
 
 A railroad tycoon game on real Colorado terrain, made with Godot 4.5.
-First playable slice: 5 cities, 3 cargoes (coal, iron ore, steel), 1 locomotive type.
+25 cities, 7 mines and 2 steel works at their real locations, 3 cargoes (coal, iron ore, steel) and 5 locomotive types.
+The game starts in 1880; three of the engines arrive between 1881 and 1886.
 
 ## Run it
 Open `project.godot` in [Godot 4.5](https://godotengine.org/download) and press F5.
@@ -12,8 +13,9 @@ Open `project.godot` in [Godot 4.5](https://godotengine.org/download) and press 
 | WASD, right-drag, wheel | Move, turn, zoom |
 | 1 | Station: near a town, mine or mill |
 | 2 | Track: click a start, then an end. The route finds its own way around hills |
-| 3 | Train: click two or more stations, then Buy train |
+| 3 | Train: choose an engine, click two or more stations, then Buy train |
 | 4 | Remove track or a station |
+| Click a train in the list | Follow it, change its engine or sell it |
 | Space, Esc, F11 | Pause, cancel, full screen |
 
 A good opening: Canon City Coal Mine to Pueblo Steel Works. Then bring iron ore to the mill, and carry its steel to the cities.

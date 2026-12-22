@@ -9,6 +9,9 @@ signal train_confirmed
 signal train_clicked(train: Train)
 signal bond_pressed(issue: bool)
 signal quality_toggled
+signal train_sold(train: Train)
+signal engine_swapped(train: Train, kind: String)
+signal engine_picked(kind: String)
 
 const GOLD := Color(0.90, 0.72, 0.40)
 const DIM := Color(0.68, 0.66, 0.62)
@@ -27,7 +30,16 @@ var confirm := Button.new()
 var tools := {}
 var overlays: Array[Button] = []
 var speeds := {}
+var year := 1880
+var selected: Train = null
+var engines := {}
+var engine_row := HBoxContainer.new()
+var train_scroll := ScrollContainer.new()
+var orders := HBoxContainer.new()
+var swap := MenuButton.new()
+var sell := Button.new()
 var _toast_left := 0.0
+var _shown: Array[Train] = []
 
 
 func _ready() -> void:
@@ -73,6 +85,12 @@ func _ready() -> void:
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_color_override("font_color", DIM)
 	col.add_child(hint)
+	engine_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	engine_row.add_theme_constant_override("separation", 8)
+	engine_row.visible = false
+	col.add_child(engine_row)
+	for kind in Models.ENGINES:
+		_engine_card(kind)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 8)
@@ -128,7 +146,21 @@ func _ready() -> void:
 	rt.add_theme_font_size_override("font_size", 20)
 	rt.add_theme_color_override("font_color", GOLD)
 	rv.add_child(rt)
-	rv.add_child(train_list)
+	train_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	train_scroll.add_child(train_list)
+	train_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rv.add_child(train_scroll)
+	orders.visible = false
+	rv.add_child(orders)
+	swap.text = "Change engine"
+	swap.flat = false
+	swap.focus_mode = Control.FOCUS_NONE
+	swap.about_to_popup.connect(_fill_swap)
+	swap.get_popup().index_pressed.connect(func(i: int): engine_swapped.emit(selected, swap.get_popup().get_item_metadata(i)))
+	orders.add_child(swap)
+	sell.focus_mode = Control.FOCUS_NONE
+	sell.pressed.connect(func(): train_sold.emit(selected))
+	orders.add_child(sell)
 
 	toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -161,29 +193,91 @@ static func money(v: float) -> String:
 	return ("-$" if v <= -1.0 else "$") + t + out
 
 
+func _engine_card(kind: String) -> void:
+	var e: Dictionary = Models.ENGINES[kind]
+	var b := _button("", engine_row, true)
+	b.custom_minimum_size = Vector2(176, 196)
+	b.pressed.connect(func(): engine_picked.emit(kind))
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override("separation", 1)
+	b.add_child(v)
+	var picture := TextureRect.new()
+	picture.texture = load("res://textures/engines/%s.jpg" % kind)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	picture.custom_minimum_size.y = 100
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(picture)
+	var labels: Array[Label] = []
+	for text: String in [e.title, "", "%d mph   %d cars" % [roundi(e.speed * 1.0), e.cars], "Hills: %s" % _hills(e.climb)]:
+		var l := Label.new()
+		l.text = text
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		l.add_theme_font_size_override("font_size", 15 if labels.is_empty() else 14)
+		v.add_child(l)
+		labels.append(l)
+	b.tooltip_text = "%s. Upkeep %s a year." % [e.about, money(e.upkeep * 365)]
+	engines[kind] = {button = b, picture = picture, labels = labels}
+
+
+static func _hills(climb: float) -> String:
+	return "excellent" if climb < 5 else ("strong" if climb < 12 else ("fair" if climb < 20 else "weak"))
+
+
+func show_engines(on: bool, now: int, picked: String) -> void:
+	engine_row.visible = on
+	for kind in engines:
+		var e: Dictionary = Models.ENGINES[kind]
+		var card: Dictionary = engines[kind]
+		var ready: bool = e.year <= now
+		card.button.set_pressed_no_signal(kind == picked)
+		card.picture.modulate = Color.WHITE if ready else Color(0.35, 0.35, 0.35)
+		card.labels[1].text = money(e.cost) if ready else "From %d" % e.year
+		for l: Label in card.labels:
+			l.add_theme_color_override("font_color", Color(0.08, 0.06, 0.03) if kind == picked else (Color.WHITE if ready else DIM))
+
+
+func _fill_swap() -> void:
+	var menu := swap.get_popup()
+	menu.clear()
+	for kind in Models.ENGINES:
+		var e: Dictionary = Models.ENGINES[kind]
+		if selected == null or kind == selected.engine or e.year > year:
+			continue
+		var cost: float = e.cost - selected.spec.cost * Game.RESALE
+		menu.add_item("%s   %s" % [e.title, money(cost) if cost >= 0 else "get " + money(-cost)])
+		menu.set_item_metadata(menu.item_count - 1, kind)
+
+
 func show_trains(trains: Array[Train]) -> void:
-	while train_list.get_child_count() > maxi(1, trains.size()):
-		var c := train_list.get_child(-1)
-		train_list.remove_child(c)
-		c.queue_free()
-	if trains.is_empty():
-		if train_list.get_child_count() == 0 or train_list.get_child(0) is Button:
-			for c in train_list.get_children():
-				c.free()
+	if _shown != trains or train_list.get_child_count() == 0:
+		_shown = trains.duplicate()
+		for c in train_list.get_children():
+			train_list.remove_child(c)
+			c.queue_free()
+		for t in trains:
+			var b := _button("", train_list, true)
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.pressed.connect(func():
+				selected = t
+				train_clicked.emit(t)
+				show_trains(_shown))
+		if trains.is_empty():
 			var l := Label.new()
 			l.text = "None yet"
 			l.add_theme_color_override("font_color", DIM)
 			train_list.add_child(l)
-		return
-	if train_list.get_child_count() > 0 and not train_list.get_child(0) is Button:
-		train_list.get_child(0).free()
 	for i in trains.size():
-		if i >= train_list.get_child_count():
-			var b := _button("", train_list)
-			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.pressed.connect(func(): train_clicked.emit(trains[i]))
 		var t := trains[i]
-		(train_list.get_child(i) as Button).text = "%s\n%s   Profit %s" % [t.title, t.status(), money(t.earned - t.spent)]
+		var b: Button = train_list.get_child(i)
+		b.text = "%s\n%s, %s   Profit %s" % [t.title, t.spec.title.get_slice(" ", 0), t.status().to_lower(), money(t.earned - t.spent)]
+		b.set_pressed_no_signal(t == selected)
+	train_scroll.custom_minimum_size = Vector2(train_list.get_combined_minimum_size().x + 10, minf(train_list.get_combined_minimum_size().y, get_viewport().get_visible_rect().size.y - 420.0))
+	orders.visible = selected != null
+	if selected:
+		sell.text = "Sell  %s" % money(selected.spec.cost * Game.RESALE)
 
 
 func _panel(root: Control, preset: int) -> PanelContainer:

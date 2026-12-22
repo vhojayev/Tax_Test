@@ -91,6 +91,35 @@ func run() -> void:
 	for t in g.trains:
 		print("  %-50s %d trips, profit %s" % [t.title, t.trips, Hud.money(t.earned - t.spent)])
 		check(t.earned > t.spent, "train is profitable")
+	# The engine catalogue.
+	check(g.year() == 1885, "five years have passed")
+	g.cash = 500000
+	key(KEY_3)
+	g.hud.engines["tenwheeler"].button.pressed.emit()
+	check(g.engine == "mogul", "an engine from the future cannot be bought")
+	g.hud.engines["consolidation"].button.pressed.emit()
+	check(g.engine == "consolidation", "an engine on sale can be chosen")
+	var coal := g.network.nearest_node(a, 40)
+	click(g.network.nodes[coal].pos)
+	click(g.network.nodes[mill].pos)
+	key(KEY_ENTER)
+	check(g.trains.size() == 4 and g.trains[3].engine == "consolidation" and is_equal_approx(g.cash, 461000), "bought a Consolidation for its price")
+	years(1)
+	for kind in Models.ENGINES:
+		var had := g.cash
+		var old: float = g.trains[3].spec.cost
+		if kind == g.trains[3].engine:
+			continue
+		check(g.swap_engine(g.trains[3], kind) and is_equal_approx(g.cash, had - Models.ENGINES[kind].cost + old * 0.5), "swap to " + kind)
+		var trips := g.trains[3].trips
+		years(0.5)
+		g.trains[3]._process(0.0)
+		check(g.trains[3].trips > trips, "it delivers with the new engine")
+	g.hud.show_trains(g.trains)
+	(g.hud.train_list.get_child(3) as Button).pressed.emit()
+	check(g.hud.orders.visible, "clicking a train offers its orders")
+	g.hud.sell.pressed.emit()
+	check(g.trains.size() == 3, "a train can be sold")
 	print("FAILURES: ", failures)
 	quit(failures)
 

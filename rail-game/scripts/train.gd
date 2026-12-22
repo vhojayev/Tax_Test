@@ -4,14 +4,13 @@ extends Node3D
 
 signal delivered(amount: float, at: Vector3, text: String)
 
-const CARS := 8
-const TOP_SPEED := 34.0      ## units per day
 const STOP_DAYS := 4.0
 const STEP := 4.0
 const RATE := 0.7            ## share of the price difference the railway keeps
-const UPKEEP_PER_DAY := 14.0
 
 var title := ""
+var engine := "mogul"
+var spec: Dictionary                ## the entry in Models.ENGINES
 var stops: Array[int] = []
 var network: RailNetwork
 var economy: Economy
@@ -33,20 +32,32 @@ var _smoke: GPUParticles3D
 var _phase := 0.0
 
 
-func setup(name_: String, net: RailNetwork, eco: Economy, stops_: Array[int]) -> void:
+func setup(name_: String, net: RailNetwork, eco: Economy, stops_: Array[int], engine_ := "mogul") -> void:
 	title = name_
 	network = net
 	economy = eco
 	stops = stops_
-	_loco = Models.locomotive()
+	set_engine(engine_)
+	_load(stops[0], stops[1])
+	start_leg()
+
+
+func set_engine(kind: String) -> void:
+	engine = kind
+	spec = Models.ENGINES[kind]
+	if _loco:
+		_loco.node.queue_free()
+		if _tender:
+			_tender.node.queue_free()
+	_loco = Models.locomotive(kind)
 	add_child(_loco.node)
-	_tender = Models.car(-1)
-	add_child(_tender.node)
+	_tender = {}
+	if spec.tender != "":
+		_tender = Models.tender(spec.tender)
+		add_child(_tender.node)
 	_smoke = Models.smoke(70, 6.0, 4.0)
 	_smoke.position = _loco.stack
 	_loco.node.add_child(_smoke)
-	_load(stops[0], stops[1])
-	start_leg()
 
 
 func start_leg() -> void:
@@ -83,7 +94,7 @@ func point(d: float) -> Vector3:
 
 
 func advance(days: float) -> void:
-	spent += UPKEEP_PER_DAY * days
+	spent += spec.upkeep * days
 	if stuck:
 		start_leg()
 		return
@@ -91,8 +102,8 @@ func advance(days: float) -> void:
 		wait -= days
 	else:
 		var climb := (point(s + 12).y - point(s - 30).y) / 42.0
-		var weight := 0.35 + 0.65 * cars.size() / CARS
-		var limit := TOP_SPEED / (1.0 + maxf(0.0, climb) * 16.0 * weight)
+		var weight := 0.35 + 0.65 * cars.size() / 8.0   # a long train feels the hill more
+		var limit: float = spec.speed / (1.0 + maxf(0.0, climb) * spec.climb * weight)
 		limit = minf(limit, 5.0 + (path_len - s) * 0.5)   # brake for the station
 		speed = move_toward(speed, limit, (9.0 if speed < limit else 40.0) * days)
 		s += speed * days
@@ -133,7 +144,7 @@ func _load(here: int, there: int) -> void:
 	var from: PackedInt32Array = network.nodes[here].cells
 	var to: PackedInt32Array = network.nodes[there].cells
 	var planned := [0, 0, 0]
-	for i in CARS:
+	for i in int(spec.cars):
 		var best := -1
 		var best_gain := 150.0
 		for c in Economy.CARGO_COUNT:
@@ -167,19 +178,31 @@ func _place(node: Node3D, center: float, half: float) -> void:
 func _process(_dt: float) -> void:
 	if stuck or path.is_empty():
 		return
-	var at := s - 5.2
+	var half: float = spec.length / 2
+	var at := s - half - 0.2
 	_place(_loco.node, at, 3.0)
 	_loco.node.visible = true
 	if s < 10.0:   # nose out of the station
 		_place(_loco.node, 3.0 + s * 0.3, 3.0)
-	at -= 8.7
-	_place(_tender.node, at, 1.6)
+	if _tender:
+		at -= half + 3.7
+		_place(_tender.node, at, 1.6)
+		half = 3.45
 	for car in cars:
-		at -= 9.3 if car != cars[0] else 8.2
+		at -= half + 4.75
 		_place(car.view.node, at, 2.8)
+		half = 4.55
+	var eye := get_viewport().get_camera_3d()
+	var length := s - at + 10.0
+	if eye == null or eye.global_position.distance_to(head()) > length + 200.0:
+		return   # too far away to see wheels turn
 	Models.turn_wheels(_loco, _phase)
-	for w in _tender.wheels:
-		w.rotation.x = -_phase / 0.54
+	if _tender:
+		for w: Node3D in _tender.wheels:
+			w.rotation.x = -_phase / 0.54
+	for car in cars:
+		for w: Node3D in car.view.wheels:
+			w.rotation.x = -_phase / 0.51
 
 
 func status() -> String:

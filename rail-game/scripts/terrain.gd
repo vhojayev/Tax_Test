@@ -156,6 +156,19 @@ func flatten(center: Vector3, radius: float, blend: float, bare := 0.0) -> void:
 			locked[i] = 1)
 
 
+## Wear steep ground down to slopes a town can stand on, keeping its overall shape.
+func soften(center: Vector3, radius: float) -> void:
+	var inside := {}
+	_each_vertex(center.x, center.z, radius * 1.25, func(i: int, d: float) -> void:
+		var x := i % N
+		if locked[i] == 0 and x > 0 and x < N - 1 and i >= N and i < N * (N - 1):
+			inside[i] = 1.0 - smoothstep(radius * 0.8, radius * 1.25, d))
+	for pass_i in 40:
+		for i: int in inside:
+			var mean := (heights[i - 1] + heights[i + 1] + heights[i - N] + heights[i + N]) * 0.25
+			heights[i] = lerpf(heights[i], mean, inside[i])
+
+
 func _each_vertex(x: float, z: float, r: float, f: Callable) -> void:
 	for iz in range(maxi(0, ceili((z - r + HALF) / CELL)), mini(N - 1, int((z + r + HALF) / CELL)) + 1):
 		for ix in range(maxi(0, ceili((x - r + HALF) / CELL)), mini(N - 1, int((x + r + HALF) / CELL)) + 1):
